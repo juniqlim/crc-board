@@ -9,7 +9,7 @@ import { parse, format } from '../markdown.js';
 async function start(t) {
   const dir = await mkdtemp(join(tmpdir(), 'crc-'));
   const file = join(dir, 'crc.md');
-  const server = createApp(file);
+  const server = createApp([file, join(dir, 'next.md')]);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(async () => {
     server.closeAllConnections();
@@ -19,7 +19,7 @@ async function start(t) {
   const url = `http://127.0.0.1:${server.address().port}`;
   const post = (body, type = 'application/json') =>
     fetch(`${url}/cards`, { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
-  return { file, url, post };
+  return { dir, file, url, post };
 }
 const spot = { x: 24, y: 24 };
 const card = { name: 'Order', responsibilities: ['합계 계산'], collaborators: ['Item'] };
@@ -54,14 +54,14 @@ test('잘못된 수정은 400, JSON이 아니면 415', async (t) => {
 
 test('화면을 제공한다', async (t) => {
   const { url } = await start(t);
-  const res = await fetch(url);
+  const res = await fetch(`${url}/?board=0`);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /CRC/);
 });
 
 test('화면에 50~200% 배율 슬라이더가 있다', async (t) => {
   const { url } = await start(t);
-  const slider = (await (await fetch(url)).text()).match(/<input id="zoom"[^>]*>/)?.[0] ?? '';
+  const slider = (await (await fetch(`${url}/?board=0`)).text()).match(/<input id="zoom"[^>]*>/)?.[0] ?? '';
   assert.match(slider, /type="range"/);
   assert.match(slider, /min="50"/);
   assert.match(slider, /max="200"/);
@@ -78,4 +78,29 @@ test('옮긴 위치는 같은 파일에 저장되고 이름을 바꿔도 유지�
   assert.equal(res.status, 200);
   await post({ old: 'Order', card: { ...card, name: 'Cart' } });
   assert.match(await readFile(file, 'utf8'), /^## Cart @500,300\n/);
+});
+
+test('파일이 여러 개면 나란히 보여주고 서로 섞이지 않는다', async (t) => {
+  const { dir, file, url } = await start(t);
+  const html = await (await fetch(url)).text();
+  assert.match(html, /<iframe src="\/\?board=0"/);
+  assert.match(html, /<iframe src="\/\?board=1"/);
+
+  await fetch(`${url}/cards?board=1`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ old: null, card }),
+  });
+  assert.deepEqual(parse(await readFile(join(dir, 'next.md'), 'utf8')), [{ ...card, ...spot }]);
+  assert.deepEqual(await (await fetch(`${url}/cards?board=0`)).json(), []);
+  assert.equal(await (await fetch(`${url}/name?board=1`)).json(), 'next.md');
+  assert.equal((await fetch(`${url}/cards?board=2`)).status, 404);
+});
+
+test('파일이 하나면 보드를 바로 보여준다', async (t) => {
+  const server = createApp(['/없는/crc.md']);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const html = await (await fetch(`http://127.0.0.1:${server.address().port}`)).text();
+  assert.match(html, /id="board"/);
 });

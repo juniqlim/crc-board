@@ -24,6 +24,7 @@
   .card:not(:focus-within) :is(input, textarea) { cursor: inherit; }
 </style>
 <header>
+  <strong id="name"></strong>
   <button id="add">+ 카드</button>
   <input id="zoom" type="range" min="50" max="200" value="100" aria-label="보드 배율"><output id="percent" for="zoom"></output>
   <span id="error" role="alert"></span>
@@ -44,6 +45,7 @@ const board = document.querySelector('#board');
 const error = document.querySelector('#error');
 const zoom = document.querySelector('#zoom');
 const template = document.querySelector('template');
+const query = `?board=${new URLSearchParams(location.search).get('board') ?? 0}`;
 let shown = '';
 let edits = 0;
 let top_ = 0;
@@ -52,7 +54,7 @@ const stack = new Map(); // 카드이름 → 쌓인 순서. 이 화면에서만 
 let queue = Promise.resolve();
 
 async function request(path, data) {
-  const res = await fetch(path, data && {
+  const res = await fetch(path + query, data && {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(data),
@@ -221,6 +223,12 @@ view.addEventListener('wheel', (e) => {
   applyZoom(e.clientX - box.left, e.clientY - box.top);
 }, { passive: false });
 addEventListener('resize', fitBoard);
+// 나란히 띄운 보드끼리 배율을 맞춘다
+addEventListener('storage', (e) => {
+  if (e.key !== 'zoom' || !e.newValue) return;
+  zoom.value = e.newValue;
+  applyZoom();
+});
 
 document.querySelector('#add').onclick = () => {
   const x = (view.scrollLeft + view.clientWidth / 2) / scale - 150;
@@ -230,6 +238,10 @@ document.querySelector('#add').onclick = () => {
   el.querySelector('input').focus();
 };
 
+request('/name').then((name) => {
+  document.querySelector('#name').textContent = name;
+  document.title = name;
+});
 applyZoom();
 refresh();
 setInterval(refresh, 1000);
