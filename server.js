@@ -62,7 +62,7 @@ export function createApp(files) {
 
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      return res.end(board === null && files.length > 1 ? comparePage(files) : readFileSync(page));
+      return res.end(board === null && files.length > 1 ? comparePage(files) : readFileSync(page, 'utf8').replace('<html', '<html data-server'));
     }
     const key = `${req.method} ${url.pathname}`;
     if (!Object.hasOwn(routes, key)) return send(404, { error: '없는 주소입니다' });
