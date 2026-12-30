@@ -42,3 +42,9 @@ test('깨진 파일이나 권한이 없는 파일은 쓰지 않는다', async ()
   await assert.rejects(fileStore(denied)('/cards', { old: null, card }), /권한/);
   assert.equal(denied.text, '');
 });
+
+test('전체 삭제는 파일을 비운다', async () => {
+  const handle = fakeHandle('## A\n\n## B\n');
+  assert.deepEqual(await fileStore(handle)('/clear', {}), []);
+  assert.equal(handle.text, '');
+});

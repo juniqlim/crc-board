@@ -5,7 +5,7 @@ import { format, parse } from './markdown.js';
 // 서버 없이 브라우저가 고른 파일을 직접 읽고 쓴다. server.js의 주소와 같은 이름을 쓴다
 export function fileStore(handle) {
   const load = async () => arrange(parse(await (await handle.getFile()).text()));
-  const changes = { '/cards': applyEdit, '/move': move };
+  const changes = { '/cards': applyEdit, '/move': move, '/clear': () => [] };
 
   return async (path, data) => {
     if (path === '/name') return handle.name;

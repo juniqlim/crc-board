@@ -10,6 +10,7 @@
   #start { margin: auto; padding: 24px; max-width: 560px; font-size: 15px; }
   body.compare { flex-direction: row; gap: 4px; background: #90a4ae; }
   iframe { flex: 1; min-width: 0; border: 0; background: #fff; }
+  #clear { margin-left: auto; order: 1; }
   #error { color: #b00020; }
   #view { flex: 1; overflow: auto; background: #dfe5e8; }
   #board { position: relative; }
@@ -39,6 +40,7 @@
   <strong id="name"></strong>
   <button id="add">+ 카드</button>
   <input id="zoom" type="range" min="50" max="200" value="100" aria-label="보드 배율"><output id="percent" for="zoom"></output>
+  <button id="clear">전체 삭제</button>
   <span id="error" role="alert"></span>
 </header>
 <div id="view" hidden><main id="board"></main></div>
@@ -282,6 +284,15 @@ addEventListener('storage', (e) => {
   zoom.value = e.newValue;
   applyZoom();
 });
+
+document.querySelector('#clear').onclick = () => {
+  const count = board.children.length;
+  if (!count || !confirm(`${document.title}의 카드 ${count}장을 모두 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  enqueue(async () => {
+    await request('/clear', {});
+    board.replaceChildren();
+  });
+};
 
 document.querySelector('#add').onclick = () => {
   const x = (view.scrollLeft + view.clientWidth / 2) / scale - 150;

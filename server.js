@@ -47,6 +47,7 @@ export function createApp(files) {
     'GET /cards': load,
     'POST /cards': update(applyEdit),
     'POST /move': update(move),
+    'POST /clear': update(() => []),
   };
 
   return createServer(async (req, res) => {

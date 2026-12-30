@@ -104,3 +104,15 @@ test('파일이 하나면 보드를 바로 보여준다', async (t) => {
   const html = await (await fetch(`http://127.0.0.1:${server.address().port}`)).text();
   assert.match(html, /id="board"/);
 });
+
+test('전체 삭제는 그 보드만 비운다', async (t) => {
+  const { dir, file, url, post } = await start(t);
+  await post({ old: null, card });
+  await writeFile(join(dir, 'next.md'), format([card]));
+  const res = await fetch(`${url}/clear?board=0`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(await readFile(file, 'utf8'), '');
+  assert.equal(await readFile(join(dir, 'next.md'), 'utf8'), format([card]));
+});
