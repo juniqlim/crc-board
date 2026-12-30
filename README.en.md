@@ -12,13 +12,18 @@ People move cards around in the browser, agents edit a text file, and both work 
 
 ## Usage
 
+**No install:** open https://crc.juniq.im in Chrome or Edge and pick your `crc.md`.
+The browser reads and writes the file directly; its contents are never sent to a server.
+
+**Local server:** opens right away, with no file picking.
+
 ```bash
-git clone https://github.com/juniqlim/crc-board.git
-cd crc-board
-npm start                    # opens ./crc.md at http://127.0.0.1:4747
-npm start -- /path/to/crc.md # use another file
-PORT=5000 npm start          # use another port
+npx github:juniqlim/crc-board                 # opens ./crc.md at http://127.0.0.1:4747
+npx github:juniqlim/crc-board now.md next.md  # compares files side by side
 ```
+
+If port 4747 is taken, the next free one is used. You can also set it yourself with `PORT=5000`.
+The local server has no login, so do not expose it to the internet.
 
 Drag a card to move it and click its text to edit. Changes are saved when you click outside the card.
 The `crc.md` in this repository is a made-up order example.
@@ -44,7 +49,15 @@ The `crc.md` in this repository is a made-up order example.
 
 ## Working with an agent
 
-Tell your agent something like this:
+Install the [`crc` skill](skills/crc/SKILL.md) (written in Korean) and you can ask for things like
+"turn the tab code into CRC cards, both current and future". For Claude Code:
+
+```bash
+git clone https://github.com/juniqlim/crc-board.git
+ln -s "$PWD/crc-board/skills/crc" ~/.claude/skills/crc
+```
+
+Or ask directly, without the skill:
 
 > Design the checkout feature as CRC cards in `crc.md`. Follow the file format in the README,
 > place collaborating cards close together, and re-read the file right before editing it.

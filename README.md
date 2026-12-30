@@ -12,13 +12,18 @@
 
 ## 사용법
 
+**설치 없이:** Chrome이나 Edge로 https://crc.juniq.im 을 열고 `crc.md`를 고른다.
+브라우저가 파일을 직접 읽고 쓰며, 내용은 서버로 전송되지 않는다.
+
+**로컬 서버로:** 파일을 고르지 않아도 바로 열린다.
+
 ```bash
-git clone https://github.com/juniqlim/crc-board.git
-cd crc-board
-npm start                    # ./crc.md를 http://127.0.0.1:4747 에서 연다
-npm start -- /path/to/crc.md # 다른 파일 사용
-PORT=5000 npm start          # 다른 포트 사용
+npx github:juniqlim/crc-board                 # ./crc.md를 http://127.0.0.1:4747 에서 연다
+npx github:juniqlim/crc-board now.md next.md  # 여러 파일을 나란히 비교한다
 ```
+
+4747 포트가 차 있으면 다음 포트를 쓴다. `PORT=5000`처럼 직접 정할 수도 있다.
+로컬 서버에는 로그인이 없으니 외부에 공개하지 않는다.
 
 카드를 끌면 옮겨지고, 글자를 클릭하면 편집된다. 카드 바깥을 클릭하면 저장된다.
 저장소에 들어 있는 `crc.md`는 지어낸 주문 도메인 예시다.
@@ -43,7 +48,15 @@ PORT=5000 npm start          # 다른 포트 사용
 
 ## 에이전트와 함께 쓰기
 
-에이전트에게 이렇게 시키면 된다.
+[`crc` 스킬](skills/crc/SKILL.md)을 설치하면 "탭 부분을 crc로 만들어줘, 현재랑 미래 둘 다"처럼 시킬 수 있다.
+Claude Code라면 이렇게 설치한다.
+
+```bash
+git clone https://github.com/juniqlim/crc-board.git
+ln -s "$PWD/crc-board/skills/crc" ~/.claude/skills/crc
+```
+
+스킬 없이 직접 시켜도 된다.
 
 > 결제 기능을 `crc.md`에 CRC 카드로 설계해줘. README의 파일 형식을 따르고,
 > 협력하는 카드끼리 가까이 놓고, 수정 직전에 파일을 다시 읽어.
