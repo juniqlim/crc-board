@@ -26,6 +26,7 @@ If port 4747 is taken, the next free one is used. You can also set it yourself w
 The local server has no login, so do not expose it to the internet.
 
 Drag a card to move it and click its text to edit. Changes are saved when you click outside the card.
+Drag an empty part of the board to pan, and zoom with the slider or a trackpad pinch.
 The `crc.md` in this repository is a made-up order example.
 
 ## File format

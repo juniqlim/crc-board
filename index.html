@@ -13,7 +13,8 @@
   #clear { margin-left: auto; order: 1; }
   #error { color: #b00020; }
   #view { flex: 1; overflow: auto; background: #dfe5e8; }
-  #board { position: relative; }
+  #board { position: relative; cursor: grab; }
+  #board.panning { cursor: grabbing; }
   .card { position: absolute; width: 300px; height: 200px; box-sizing: border-box; display: flex; flex-direction: column;
     padding: 6px 10px; background: #fffef8; border-radius: 3px; box-shadow: 0 1px 4px #0005; cursor: grab; touch-action: none; }
   .card.dragging { box-shadow: 0 8px 18px #0006; cursor: grabbing; }
@@ -213,6 +214,26 @@ function makeDraggable(el) {
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+}
+
+// 보드의 빈 곳을 끌면 보이는 곳이 움직인다. 터치는 브라우저 스크롤에 맡긴다
+let pan = null;
+board.addEventListener('pointerdown', (e) => {
+  if (e.target !== board || e.button !== 0 || e.pointerType === 'touch') return;
+  document.activeElement?.blur();
+  pan = { x: e.clientX + view.scrollLeft, y: e.clientY + view.scrollTop };
+  board.setPointerCapture(e.pointerId);
+  board.classList.add('panning');
+});
+board.addEventListener('mousedown', (e) => { if (pan) e.preventDefault(); });
+board.addEventListener('pointermove', (e) => {
+  if (pan) view.scrollTo(pan.x - e.clientX, pan.y - e.clientY);
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  board.addEventListener(type, () => {
+    pan = null;
+    board.classList.remove('panning');
+  });
 }
 
 function show(card, old) {
