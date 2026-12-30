@@ -32,3 +32,20 @@ test('빈 이름, 중복 이름, 없는 카드, 잘못된 형식은 거부한다
   assert.throws(() => applyEdit([], { old: 'Order', card: order }), /없/);
   assert.throws(() => applyEdit([], { old: null, card: { name: 'A', responsibilities: 'x' } }), /배열/);
 });
+
+test('md 한 줄에 담기도록 줄바꿈을 없애고 협력자는 쉼표로 나눈다', () => {
+  const card = { name: 'A\nB', responsibilities: ['일\n## 하기'], collaborators: ['C, D'] };
+  assert.deepEqual(applyEdit([], { old: null, card }), [
+    { name: 'A B', responsibilities: ['일 ## 하기'], collaborators: ['C', 'D'] },
+  ]);
+});
+
+test('위치를 주면 쓰고, 안 주면 있던 위치를 유지한다', () => {
+  const placed = { ...item, x: 10, y: 20 };
+  assert.deepEqual(applyEdit([], { old: null, card: { ...item, x: 10.2, y: 20 } }), [placed]);
+  assert.deepEqual(applyEdit([placed], { old: 'Item', card: { ...item, name: 'Product' } }), [{ ...placed, name: 'Product' }]);
+});
+
+test('위치 표시와 헷갈리는 이름은 거부한다', () => {
+  assert.throws(() => applyEdit([], { old: null, card: { ...item, name: 'A @1,2' } }), /@/);
+});

@@ -4,10 +4,11 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server.js';
+import { parse, format } from '../markdown.js';
 
 async function start(t) {
   const dir = await mkdtemp(join(tmpdir(), 'crc-'));
-  const file = join(dir, 'crc.json');
+  const file = join(dir, 'crc.md');
   const server = createApp(file);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(async () => {
@@ -20,27 +21,29 @@ async function start(t) {
     fetch(`${url}/cards`, { method: 'POST', headers: { 'content-type': type }, body: JSON.stringify(body) });
   return { file, url, post };
 }
+const spot = { x: 24, y: 24 };
 const card = { name: 'Order', responsibilities: ['합계 계산'], collaborators: ['Item'] };
 
 test('웹에서 저장하면 파일에 기록된다', async (t) => {
   const { file, url, post } = await start(t);
   assert.deepEqual(await (await fetch(`${url}/cards`)).json(), []);
   assert.equal((await post({ old: null, card })).status, 200);
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [card]);
+  assert.deepEqual(parse(await readFile(file, 'utf8')), [{ ...card, ...spot }]);
 });
 
 test('에이전트가 파일을 고치면 웹에서 읽힌다', async (t) => {
   const { file, url } = await start(t);
-  await writeFile(file, JSON.stringify([card]));
-  assert.deepEqual(await (await fetch(`${url}/cards`)).json(), [card]);
+  await writeFile(file, format([card]));
+  assert.deepEqual(await (await fetch(`${url}/cards`)).json(), [{ ...card, ...spot }]);
+  assert.equal(await readFile(file, 'utf8'), format([card]), '읽기만으로는 파일을 바꾸지 않는다');
 });
 
 test('깨진 파일은 덮어쓰지 않는다', async (t) => {
   const { file, url, post } = await start(t);
-  await writeFile(file, '[{');
+  await writeFile(file, '메모');
   assert.equal((await fetch(`${url}/cards`)).status, 500);
   assert.equal((await post({ old: null, card })).status, 500);
-  assert.equal(await readFile(file, 'utf8'), '[{');
+  assert.equal(await readFile(file, 'utf8'), '메모');
 });
 
 test('잘못된 수정은 400, JSON이 아니면 415', async (t) => {
@@ -64,19 +67,15 @@ test('화면에 50~200% 배율 슬라이더가 있다', async (t) => {
   assert.match(slider, /max="200"/);
 });
 
-test('옮긴 위치는 별도 파일에 저장되고 이름을 바꿔도 유지된다', async (t) => {
+test('옮긴 위치는 같은 파일에 저장되고 이름을 바꿔도 유지된다', async (t) => {
   const { file, url, post } = await start(t);
   await post({ old: null, card });
-  const res = await fetch(`${url}/layout`, {
+  const res = await fetch(`${url}/move`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: 'Order', x: 500, y: 300 }),
   });
   assert.equal(res.status, 200);
   await post({ old: 'Order', card: { ...card, name: 'Cart' } });
-
-  const board = await (await fetch(`${url}/board`)).json();
-  assert.deepEqual(board, { cards: [{ ...card, name: 'Cart' }], layout: { Cart: { x: 500, y: 300 } } });
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), board.cards);
-  assert.deepEqual(JSON.parse(await readFile(file.replace('.json', '.layout.json'), 'utf8')), board.layout);
+  assert.match(await readFile(file, 'utf8'), /^## Cart @500,300\n/);
 });

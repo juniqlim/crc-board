@@ -48,6 +48,7 @@ let shown = '';
 let edits = 0;
 let top_ = 0;
 let scale = 1;
+const stack = new Map(); // 카드이름 → 쌓인 순서. 이 화면에서만 기억한다
 let queue = Promise.resolve();
 
 async function request(path, data) {
@@ -79,17 +80,14 @@ function read(el) {
   return { name: el.querySelector('input').value.trim(), responsibilities: lines('.r'), collaborators: lines('.c') };
 }
 
-const saveSpot = (el) => request('/layout', { name: el.old, x: el.x, y: el.y });
-
 function saveCard(el) {
   enqueue(async () => {
     if (!el.isConnected) return;
     const card = read(el);
-    const added = el.old === null;
-    await request('/cards', { old: el.old, card });
+    await request('/cards', { old: el.old, card: el.old === null ? { ...card, x: el.x, y: el.y } : card });
+    stack.set(card.name, el.style.zIndex);
     el.old = card.name;
     el.dirty = JSON.stringify(read(el)) !== JSON.stringify(card);
-    if (added) await saveSpot(el);
   });
 }
 
@@ -146,7 +144,11 @@ function makeDraggable(el) {
     el.classList.remove('dragging');
     if (moved) {
       fitBoard();
-      enqueue(async () => { if (el.isConnected && el.old !== null) await saveSpot(el); });
+      enqueue(async () => { 
+        if (!el.isConnected || el.old === null) return;
+        stack.set(el.old, el.style.zIndex);
+        await request('/move', { name: el.old, x: el.x, y: el.y });
+      });
     } else if (field && e.type === 'pointerup') {
       field.focus();
       field.setSelectionRange(field.value.length, field.value.length);
@@ -156,7 +158,7 @@ function makeDraggable(el) {
   el.addEventListener('pointercancel', end);
 }
 
-function show(card, old, spot) {
+function show(card, old) {
   const el = template.content.firstElementChild.cloneNode(true);
   el.old = old;
   el.dirty = old === null;
@@ -172,7 +174,7 @@ function show(card, old, spot) {
   });
   el.querySelector('.del').onclick = () => removeCard(el);
   makeDraggable(el);
-  place(el, spot.x, spot.y);
+  place(el, card.x, card.y);
   board.append(el);
   return el;
 }
@@ -183,17 +185,13 @@ async function refresh() {
   if (busy()) return;
   const before = edits;
   try {
-    const data = await request('/board');
+    const cards = await request('/cards');
     if (busy() || before !== edits) return;
     error.textContent = '';
-    if (JSON.stringify(data) === shown) return;
-    const order = Object.keys(data.layout);
+    if (JSON.stringify(cards) === shown) return;
     board.replaceChildren();
-    for (const card of data.cards) {
-      show(card, card.name, data.layout[card.name]).style.zIndex = order.indexOf(card.name) + 1;
-    }
-    top_ = order.length;
-    shown = JSON.stringify(data);
+    for (const card of cards) show(card, card.name).style.zIndex = stack.get(card.name) ?? 0;
+    shown = JSON.stringify(cards);
     fitBoard();
   } catch (e) {
     error.textContent = e.message;
@@ -227,7 +225,7 @@ addEventListener('resize', fitBoard);
 document.querySelector('#add').onclick = () => {
   const x = (view.scrollLeft + view.clientWidth / 2) / scale - 150;
   const y = (view.scrollTop + view.clientHeight / 2) / scale - 100;
-  const el = show({ name: '' }, null, { x, y });
+  const el = show({ name: '', x, y }, null);
   el.style.zIndex = ++top_;
   el.querySelector('input').focus();
 };
