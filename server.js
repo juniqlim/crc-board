@@ -17,6 +17,7 @@ const assets = {
   '/layout.js': ['layout.js', JS],
   '/markdown.js': ['markdown.js', JS],
   '/file-store.js': ['file-store.js', JS],
+  '/zoom-sync.js': ['zoom-sync.js', JS],
 };
 
 function load(file) {

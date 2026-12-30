@@ -63,6 +63,8 @@
   </section>
 </template>
 <script type="module">
+import { zoomSync } from './zoom-sync.js';
+
 const view = document.querySelector('#view');
 const board = document.querySelector('#board');
 const error = document.querySelector('#error');
@@ -263,10 +265,16 @@ function applyZoom(ax = view.clientWidth / 2, ay = view.clientHeight / 2) {
   view.scrollLeft = x * scale - ax;
   view.scrollTop = y * scale - ay;
   document.querySelector('#percent').textContent = `${zoom.value}%`;
-  localStorage.setItem('zoom', zoom.value);
 }
-zoom.value = localStorage.getItem('zoom') ?? 100;
-zoom.oninput = () => applyZoom();
+const sync = zoomSync(localStorage, (value) => {
+  zoom.value = value;
+  applyZoom();
+});
+zoom.value = sync.load();
+zoom.oninput = () => {
+  applyZoom();
+  sync.save(zoom.value);
+};
 // 트랙패드 핀치는 ctrl+wheel로 들어온다. 범위 제한은 range input이 한다
 view.addEventListener('wheel', (e) => {
   if (!e.ctrlKey) return;
@@ -274,14 +282,10 @@ view.addEventListener('wheel', (e) => {
   zoom.value = zoom.valueAsNumber - Math.max(-10, Math.min(10, e.deltaY));
   const box = view.getBoundingClientRect();
   applyZoom(e.clientX - box.left, e.clientY - box.top);
+  sync.save(zoom.value);
 }, { passive: false });
 addEventListener('resize', fitBoard);
-// 나란히 띄운 보드끼리 배율을 맞춘다
-addEventListener('storage', (e) => {
-  if (e.key !== 'zoom' || !e.newValue) return;
-  zoom.value = e.newValue;
-  applyZoom();
-});
+addEventListener('storage', sync.receive);
 
 onClick('#open', async () => {
   const [first, ...rest] = await shell.open();

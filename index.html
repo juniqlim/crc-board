@@ -14,7 +14,7 @@
 <script type="module">
 // GitHub Pages는 파일을 10분간 캐시한다. 배포 직후 옛 파일과 새 파일이 섞이면 화면이 뜨지 않으므로,
 // 불러오기 전에 모두 최신인지 확인한다. 오프라인이면 캐시에 있는 것을 쓴다
-const files = ['shell.js', 'board.html', 'file-store.js', 'markdown.js', 'cards.js', 'layout.js'];
+const files = ['shell.js', 'board.html', 'file-store.js', 'markdown.js', 'cards.js', 'layout.js', 'zoom-sync.js'];
 await Promise.allSettled(files.map((file) => fetch(file, { cache: 'no-cache' })));
 await import('./shell.js');
 </script>
