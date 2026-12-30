@@ -1,0 +1,27 @@
+[
+  {
+    "name": "Order",
+    "responsibilities": ["주문 항목을 안다", "총액을 계산한다", "주문 상태를 바꾼다"],
+    "collaborators": ["OrderLine", "Payment"]
+  },
+  {
+    "name": "OrderLine",
+    "responsibilities": ["상품과 수량을 안다", "소계를 계산한다"],
+    "collaborators": ["Product"]
+  },
+  {
+    "name": "Product",
+    "responsibilities": ["이름과 가격을 안다"],
+    "collaborators": []
+  },
+  {
+    "name": "Stock",
+    "responsibilities": ["상품별 남은 수량을 안다", "재고를 예약하고 되돌린다"],
+    "collaborators": ["Product"]
+  },
+  {
+    "name": "Payment",
+    "responsibilities": ["결제 금액과 상태를 안다", "결제를 승인하고 취소한다"],
+    "collaborators": []
+  }
+]

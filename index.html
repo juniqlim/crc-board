@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>CRC</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; background: #eceff1; color: #222; }
+  #error { color: #b00020; margin-left: 12px; }
+  #board { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-top: 16px; }
+  .card { background: #fff; border: 1px solid #b0bec5; border-radius: 4px; padding: 12px; }
+  .head { display: flex; border-bottom: 2px solid #e57373; margin-bottom: 8px; }
+  .body { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+  button { white-space: nowrap; }
+  textarea { color: #222; }
+  label { font-size: 12px; color: #607d8b; }
+  input, textarea { font: inherit; width: 100%; box-sizing: border-box; border: 0; background: none; padding: 4px; }
+  input { font-weight: 700; font-size: 17px; }
+  textarea { resize: vertical; min-height: 130px; }
+</style>
+<button id="add">+ 카드</button><span id="error" role="alert"></span>
+<main id="board"></main>
+<template>
+  <section class="card">
+    <div class="head"><input placeholder="이름" aria-label="이름"><button class="del">삭제</button></div>
+    <div class="body">
+      <label>책임<textarea class="r" placeholder="한 줄에 하나"></textarea></label>
+      <label>협력자<textarea class="c" placeholder="한 줄에 하나"></textarea></label>
+    </div>
+  </section>
+</template>
+<script>
+const board = document.querySelector('#board');
+const error = document.querySelector('#error');
+const template = document.querySelector('template');
+let shown = '';
+let edits = 0;
+let queue = Promise.resolve();
+
+async function request(options) {
+  const res = await fetch('/cards', options);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  return body;
+}
+
+function read(el) {
+  const lines = (s) => el.querySelector(s).value.split('\n').map((v) => v.trim()).filter(Boolean);
+  return { name: el.querySelector('input').value.trim(), responsibilities: lines('.r'), collaborators: lines('.c') };
+}
+
+function submit(el, remove) {
+  edits++;
+  queue = queue.then(async () => {
+    if (!el.isConnected) return;
+    const card = remove ? null : read(el);
+    try {
+      if (!(remove && el.old === null)) {
+        await request({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ old: el.old, card }),
+        });
+      }
+      error.textContent = '';
+      if (remove) el.remove();
+      else {
+        el.old = card.name;
+        el.dirty = JSON.stringify(read(el)) !== JSON.stringify(card);
+      }
+      shown = '';
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  });
+}
+
+function show(card, old) {
+  const el = template.content.firstElementChild.cloneNode(true);
+  el.old = old;
+  el.dirty = old === null;
+  el.querySelector('input').value = card.name;
+  el.querySelector('.r').value = card.responsibilities.join('\n');
+  el.querySelector('.c').value = card.collaborators.join('\n');
+  el.addEventListener('input', () => { el.dirty = true; });
+  el.addEventListener('focusout', (e) => {
+    if (el.contains(e.relatedTarget) || !el.dirty) return;
+    const c = read(el);
+    if (el.old === null && !c.name && !c.responsibilities.length && !c.collaborators.length) return el.remove();
+    submit(el, false);
+  });
+  el.querySelector('.del').onclick = () => submit(el, true);
+  board.append(el);
+  return el;
+}
+
+const editing = () => board.contains(document.activeElement) || [...board.children].some((el) => el.dirty);
+
+async function refresh() {
+  if (editing()) return;
+  const before = edits;
+  try {
+    const cards = await request();
+    if (editing() || before !== edits) return;
+    error.textContent = '';
+    if (JSON.stringify(cards) === shown) return;
+    board.replaceChildren();
+    for (const card of cards) show(card, card.name);
+    shown = JSON.stringify(cards);
+  } catch (e) {
+    error.textContent = e.message;
+  }
+}
+
+document.querySelector('#add').onclick = () =>
+  show({ name: '', responsibilities: [], collaborators: [] }, null).querySelector('input').focus();
+refresh();
+setInterval(refresh, 1000);
+</script>
+</html>
