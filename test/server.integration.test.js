@@ -83,8 +83,7 @@ test('옮긴 위치는 같은 파일에 저장되고 이름을 바꿔도 유지�
 test('파일이 여러 개면 나란히 보여주고 서로 섞이지 않는다', async (t) => {
   const { dir, file, url } = await start(t);
   const html = await (await fetch(url)).text();
-  assert.match(html, /<iframe src="\/\?board=0"/);
-  assert.match(html, /<iframe src="\/\?board=1"/);
+  assert.match(html, /<html data-server="2"/);
 
   await fetch(`${url}/cards?board=1`, {
     method: 'POST',
@@ -102,7 +101,7 @@ test('파일이 하나면 보드를 바로 보여준다', async (t) => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const html = await (await fetch(`http://127.0.0.1:${server.address().port}`)).text();
-  assert.match(html, /id="board"/);
+  assert.match(html, /<html data-server="1"/);
 });
 
 test('전체 삭제는 그 보드만 비운다', async (t) => {

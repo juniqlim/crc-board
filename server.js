@@ -24,17 +24,6 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-const comparePage = (files) => `<!DOCTYPE html>
-<html lang="ko">
-<meta charset="utf-8">
-<title>CRC</title>
-<style>
-  body { margin: 0; height: 100vh; display: flex; gap: 4px; background: #90a4ae; }
-  iframe { flex: 1; min-width: 0; border: 0; background: #fff; }
-</style>
-${files.map((_, i) => `<iframe src="/?board=${i}" title="보드 ${i + 1}"></iframe>`).join('\n')}
-</html>`;
-
 export function createApp(files) {
   const update = (change) => (file, body) => {
     const cards = load(file);
@@ -63,7 +52,7 @@ export function createApp(files) {
 
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      return res.end(board === null && files.length > 1 ? comparePage(files) : readFileSync(page, 'utf8').replace('<html', '<html data-server'));
+      return res.end(readFileSync(page, 'utf8').replace('<html', `<html data-server="${files.length}"`));
     }
     const key = `${req.method} ${url.pathname}`;
     if (!Object.hasOwn(routes, key)) return send(404, { error: '없는 주소입니다' });

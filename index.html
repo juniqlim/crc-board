@@ -9,7 +9,10 @@
   [hidden] { display: none !important; }
   #files { display: flex; align-items: center; gap: 12px; }
   #hint { color: #607d8b; }
-  body.compare { flex-direction: row; gap: 4px; background: #90a4ae; }
+  body.compare { flex-direction: row; }
+  .divider { width: 8px; background: #90a4ae; cursor: col-resize; touch-action: none; }
+  .divider:hover, .resizing .divider { background: #5c8fbd; }
+  .resizing iframe { pointer-events: none; }
   iframe { flex: 1; min-width: 0; border: 0; background: #fff; }
   #clear { margin-left: auto; order: 1; }
   #error { color: #b00020; }
@@ -57,8 +60,8 @@ const board = document.querySelector('#board');
 const error = document.querySelector('#error');
 const zoom = document.querySelector('#zoom');
 const template = document.querySelector('template');
-const board_ = new URLSearchParams(location.search).get('board') ?? 0;
-const query = `?board=${board_}`;
+const boardParam = new URLSearchParams(location.search).get('board');
+const query = `?board=${boardParam ?? 0}`;
 let request;
 let timer;
 let shown = '';
@@ -81,9 +84,11 @@ async function serverStore(path, data) {
 
 // 서버가 없는 정적 배포에서는 임시 보드로 시작하고, 파일을 열거나 저장하면 그 파일로 옮겨간다
 async function chooseStore() {
-  if (document.documentElement.hasAttribute('data-server')) return serverStore;
+  const { server } = document.documentElement.dataset;
+  if (server > 1 && boardParam === null) return compare(Number(server));
+  if (server !== undefined) return serverStore;
   const { fileStore, tempHandle } = await import('./file-store.js');
-  if (window !== parent) return fileStore(parent.handles[board_]);
+  if (window !== parent) return fileStore(parent.handles[boardParam]);
 
   const temp = tempHandle(localStorage);
   const openButton = document.querySelector('#open');
@@ -113,7 +118,10 @@ async function chooseStore() {
     showName();
   };
   pick(openButton, () => showOpenFilePicker({ multiple: true, types }), (handles) => {
-    if (handles.length > 1) return compare(handles);
+    if (handles.length > 1) {
+      window.handles = handles;
+      return compare(handles.length);
+    }
     board.replaceChildren();
     use(handles[0]);
   });
@@ -127,16 +135,50 @@ async function chooseStore() {
   return fileStore(temp);
 }
 
-function compare(handles) {
+// 보드를 iframe으로 나란히 띄운다. 이 화면 자체에는 보드가 없다
+function compare(count) {
   clearInterval(timer);
-  window.handles = handles;
   document.body.className = 'compare';
-  document.body.replaceChildren(...handles.map((h, i) => {
+  document.body.replaceChildren();
+  for (let i = 0; i < count; i++) {
+    if (i) document.body.append(makeDivider());
     const frame = document.createElement('iframe');
     frame.src = `?board=${i}`;
-    frame.title = h.name;
-    return frame;
-  }));
+    frame.title = `보드 ${i + 1}`;
+    document.body.append(frame);
+  }
+}
+
+// 경계선을 끌면 양옆 보드의 폭이 바뀌고, 두 번 누르면 모두 같아진다
+function makeDivider() {
+  const el = document.createElement('div');
+  const frames = () => [...document.querySelectorAll('iframe')];
+  let from = null;
+  el.className = 'divider';
+  el.title = '끌어서 폭 조절, 두 번 눌러 똑같이';
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const widths = frames().map((f) => f.offsetWidth);
+    frames().forEach((f, i) => { f.style.flexGrow = widths[i]; });
+    from = { x: e.clientX, left: el.previousSibling.offsetWidth, right: el.nextSibling.offsetWidth };
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add('resizing');
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const min = 150;
+    const dx = Math.max(min - from.left, Math.min(from.right - min, e.clientX - from.x));
+    el.previousSibling.style.flexGrow = from.left + dx;
+    el.nextSibling.style.flexGrow = from.right - dx;
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    el.addEventListener(type, () => {
+      from = null;
+      document.body.classList.remove('resizing');
+    });
+  }
+  el.addEventListener('dblclick', () => frames().forEach((f) => { f.style.flexGrow = 1; }));
+  return el;
 }
 
 async function showName() {
@@ -347,11 +389,13 @@ document.querySelector('#add').onclick = () => {
 };
 
 request = await chooseStore();
-document.querySelector('header').hidden = false;
-view.hidden = false;
-showName();
-applyZoom();
-refresh();
-timer = setInterval(refresh, 1000);
+if (request) {
+  document.querySelector('header').hidden = false;
+  view.hidden = false;
+  showName();
+  applyZoom();
+  refresh();
+  timer = setInterval(refresh, 1000);
+}
 </script>
 </html>
