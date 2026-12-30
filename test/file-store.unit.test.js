@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileStore } from '../file-store.js';
+import { fileStore, tempHandle } from '../file-store.js';
 
 // 브라우저 FileSystemFileHandle 흉내
 function fakeHandle(text, permission = 'granted') {
@@ -47,4 +47,12 @@ test('전체 삭제는 파일을 비운다', async () => {
   const handle = fakeHandle('## A\n\n## B\n');
   assert.deepEqual(await fileStore(handle)('/clear', {}), []);
   assert.equal(handle.text, '');
+});
+
+test('임시 보드는 파일 없이 시작하고 다시 열어도 남는다', async () => {
+  const data = new Map();
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  assert.deepEqual(await fileStore(tempHandle(storage))('/cards'), []);
+  await fileStore(tempHandle(storage))('/cards', { old: null, card });
+  assert.equal((await fileStore(tempHandle(storage))('/cards'))[0].name, 'Order');
 });

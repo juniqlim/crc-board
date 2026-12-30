@@ -7,7 +7,8 @@
   body { font: 13px/1.45 system-ui, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; color: #222; }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #cfd8dc; }
   [hidden] { display: none !important; }
-  #start { margin: auto; padding: 24px; max-width: 560px; font-size: 15px; }
+  #files { display: flex; align-items: center; gap: 12px; }
+  #hint { color: #607d8b; }
   body.compare { flex-direction: row; gap: 4px; background: #90a4ae; }
   iframe { flex: 1; min-width: 0; border: 0; background: #fff; }
   #clear { margin-left: auto; order: 1; }
@@ -29,18 +30,14 @@
   .card input { font-weight: 700; font-size: 15px; }
   .card:not(:focus-within) :is(input, textarea) { cursor: inherit; }
 </style>
-<section id="start" hidden>
-  <h1>CRC 카드 보드</h1>
-  <p>내 컴퓨터의 <code>crc.md</code>를 열어 카드로 편집합니다. 에이전트가 파일을 고치면 바로 반영됩니다.<br>
-    파일 내용은 서버로 전송되지 않습니다. 여러 개를 고르면 나란히 보여줍니다.</p>
-  <button id="open">파일 열기</button> <button id="create">새 파일</button>
-  <p id="unsupported" hidden>이 브라우저는 파일 편집을 지원하지 않습니다. Chrome이나 Edge에서 열어 주세요.</p>
-  <p><a href="https://github.com/juniqlim/crc-board">GitHub: 파일 형식과 에이전트 사용법</a></p>
-</section>
 <header hidden>
   <strong id="name"></strong>
   <button id="add">+ 카드</button>
   <input id="zoom" type="range" min="50" max="200" value="100" aria-label="보드 배율"><output id="percent" for="zoom"></output>
+  <span id="files" hidden>
+    <button id="open">파일 열기</button><button id="save">파일로 저장</button>
+    <span id="hint">이 브라우저에만 저장됩니다. 서버로 전송되지 않습니다. <a href="https://github.com/juniqlim/crc-board">사용법</a></span>
+  </span>
   <button id="clear">전체 삭제</button>
   <span id="error" role="alert"></span>
 </header>
@@ -62,6 +59,8 @@ const zoom = document.querySelector('#zoom');
 const template = document.querySelector('template');
 const board_ = new URLSearchParams(location.search).get('board') ?? 0;
 const query = `?board=${board_}`;
+let request;
+let timer;
 let shown = '';
 let edits = 0;
 let top_ = 0;
@@ -80,35 +79,56 @@ async function serverStore(path, data) {
   return body;
 }
 
-// 서버가 없는 정적 배포에서는 사용자가 고른 파일을 연다
-async function openFiles() {
-  const start = document.querySelector('#start');
-  start.hidden = false;
-  if (!window.showOpenFilePicker) {
-    document.querySelector('#unsupported').hidden = false;
-    document.querySelectorAll('#start button').forEach((b) => { b.disabled = true; });
-  }
-  const types = [{ description: 'CRC 카드', accept: { 'text/markdown': ['.md'] } }];
-  const handles = await new Promise((resolve) => {
-    const pick = (id, choose) => {
-      document.querySelector(id).onclick = () => choose().then(resolve, (e) => {
-        if (e.name !== 'AbortError') error.textContent = e.message;
-      });
-    };
-    pick('#open', () => showOpenFilePicker({ multiple: true, types }));
-    pick('#create', async () => [await showSaveFilePicker({ suggestedName: 'crc.md', types })]);
-  });
-  start.remove();
-  return handles;
-}
-
+// 서버가 없는 정적 배포에서는 임시 보드로 시작하고, 파일을 열거나 저장하면 그 파일로 옮겨간다
 async function chooseStore() {
   if (document.documentElement.hasAttribute('data-server')) return serverStore;
-  const { fileStore } = await import('./file-store.js');
+  const { fileStore, tempHandle } = await import('./file-store.js');
   if (window !== parent) return fileStore(parent.handles[board_]);
 
-  const handles = await openFiles();
-  if (handles.length === 1) return fileStore(handles[0]);
+  const temp = tempHandle(localStorage);
+  const openButton = document.querySelector('#open');
+  const saveButton = document.querySelector('#save');
+  const hint = document.querySelector('#hint');
+  document.querySelector('#files').hidden = false;
+  if (!window.showOpenFilePicker) {
+    openButton.hidden = saveButton.hidden = true;
+    hint.prepend('파일 열기와 저장은 Chrome이나 Edge에서 됩니다. ');
+    return fileStore(temp);
+  }
+
+  const types = [{ description: 'CRC 카드', accept: { 'text/markdown': ['.md'] } }];
+  const pick = (button, choose, use) => {
+    button.onclick = async () => {
+      try {
+        const handles = await choose();
+        enqueue(() => use(handles)); // 진행 중인 저장이 끝난 뒤 옮겨간다
+      } catch (e) {
+        if (e.name !== 'AbortError') error.textContent = e.message;
+      }
+    };
+  };
+  const use = (handle) => {
+    request = fileStore(handle);
+    saveButton.hidden = hint.hidden = true;
+    showName();
+  };
+  pick(openButton, () => showOpenFilePicker({ multiple: true, types }), (handles) => {
+    if (handles.length > 1) return compare(handles);
+    board.replaceChildren();
+    use(handles[0]);
+  });
+  pick(saveButton, () => showSaveFilePicker({ suggestedName: 'crc.md', types }), async (handle) => {
+    const out = await handle.createWritable();
+    await out.write(await (await temp.getFile()).text());
+    await out.close();
+    use(handle);
+    localStorage.removeItem('board');
+  });
+  return fileStore(temp);
+}
+
+function compare(handles) {
+  clearInterval(timer);
   window.handles = handles;
   document.body.className = 'compare';
   document.body.replaceChildren(...handles.map((h, i) => {
@@ -117,7 +137,10 @@ async function chooseStore() {
     frame.title = h.name;
     return frame;
   }));
-  return null; // 보드는 iframe 안에서 돈다
+}
+
+async function showName() {
+  document.title = document.querySelector('#name').textContent = await request('/name');
 }
 
 function enqueue(work) {
@@ -323,14 +346,12 @@ document.querySelector('#add').onclick = () => {
   el.querySelector('input').focus();
 };
 
-const request = await chooseStore();
-if (request) {
-  document.querySelector('header').hidden = false;
-  view.hidden = false;
-  document.title = document.querySelector('#name').textContent = await request('/name');
-  applyZoom();
-  refresh();
-  setInterval(refresh, 1000);
-}
+request = await chooseStore();
+document.querySelector('header').hidden = false;
+view.hidden = false;
+showName();
+applyZoom();
+refresh();
+timer = setInterval(refresh, 1000);
 </script>
 </html>

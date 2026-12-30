@@ -22,3 +22,16 @@ export function fileStore(handle) {
     return next;
   };
 }
+
+// 파일을 고르기 전에 쓰는 보드. 파일 핸들처럼 동작하고 이 브라우저에만 남는다
+export function tempHandle(storage) {
+  return {
+    name: '임시 보드',
+    getFile: async () => ({ text: async () => storage.getItem('board') ?? '' }),
+    queryPermission: async () => 'granted',
+    createWritable: async () => ({
+      write: async (text) => storage.setItem('board', text),
+      close: async () => {},
+    }),
+  };
+}

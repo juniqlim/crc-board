@@ -12,8 +12,9 @@ People move cards around in the browser, agents edit a text file, and both work 
 
 ## Usage
 
-**No install:** open https://crc.juniq.im in Chrome or Edge and pick your `crc.md`.
-The browser reads and writes the file directly; its contents are never sent to a server.
+**No install:** https://crc.juniq.im starts with an empty board right away. Cards stay in that browser only.
+Save it to a file or open an existing `crc.md`, and the browser reads and writes that file directly, so you can share it with an agent.
+Pick several files to compare them side by side. File access needs Chrome or Edge, and nothing is ever sent to a server.
 
 **Local server:** opens right away, with no file picking.
 
