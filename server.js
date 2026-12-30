@@ -12,6 +12,7 @@ const HTML = 'text/html; charset=utf-8';
 const assets = {
   '/': ['index.html', HTML],
   '/board.html': ['board.html', HTML],
+  '/shell.js': ['shell.js', JS],
   '/cards.js': ['cards.js', JS],
   '/layout.js': ['layout.js', JS],
   '/markdown.js': ['markdown.js', JS],

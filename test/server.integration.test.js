@@ -118,7 +118,7 @@ test('전체 삭제는 그 보드만 비운다', async (t) => {
 
 test('화면에 필요한 파일만 제공한다', async (t) => {
   const { url } = await start(t);
-  for (const path of ['/cards.js', '/layout.js', '/markdown.js', '/file-store.js']) {
+  for (const path of ['/shell.js', '/cards.js', '/layout.js', '/markdown.js', '/file-store.js']) {
     const res = await fetch(url + path);
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get('content-type'), /javascript/);
