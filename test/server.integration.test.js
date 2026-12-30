@@ -55,3 +55,28 @@ test('화면을 제공한다', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /CRC/);
 });
+
+test('화면에 50~200% 배율 슬라이더가 있다', async (t) => {
+  const { url } = await start(t);
+  const slider = (await (await fetch(url)).text()).match(/<input id="zoom"[^>]*>/)?.[0] ?? '';
+  assert.match(slider, /type="range"/);
+  assert.match(slider, /min="50"/);
+  assert.match(slider, /max="200"/);
+});
+
+test('옮긴 위치는 별도 파일에 저장되고 이름을 바꿔도 유지된다', async (t) => {
+  const { file, url, post } = await start(t);
+  await post({ old: null, card });
+  const res = await fetch(`${url}/layout`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Order', x: 500, y: 300 }),
+  });
+  assert.equal(res.status, 200);
+  await post({ old: 'Order', card: { ...card, name: 'Cart' } });
+
+  const board = await (await fetch(`${url}/board`)).json();
+  assert.deepEqual(board, { cards: [{ ...card, name: 'Cart' }], layout: { Cart: { x: 500, y: 300 } } });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), board.cards);
+  assert.deepEqual(JSON.parse(await readFile(file.replace('.json', '.layout.json'), 'utf8')), board.layout);
+});
