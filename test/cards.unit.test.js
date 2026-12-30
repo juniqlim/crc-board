@@ -26,11 +26,11 @@ test('공백과 빈 줄을 정리한다', () => {
 });
 
 test('빈 이름, 중복 이름, 없는 카드, 잘못된 형식은 거부한다', () => {
-  assert.throws(() => applyEdit([], { old: null, card: { ...item, name: ' ' } }), /이름/);
-  assert.throws(() => applyEdit([order], { old: null, card: order }), /이미/);
-  assert.throws(() => applyEdit([order, item], { old: 'Item', card: order }), /이미/);
-  assert.throws(() => applyEdit([], { old: 'Order', card: order }), /없/);
-  assert.throws(() => applyEdit([], { old: null, card: { name: 'A', responsibilities: 'x' } }), /배열/);
+  assert.throws(() => applyEdit([], { old: null, card: { ...item, name: ' ' } }), /name/i);
+  assert.throws(() => applyEdit([order], { old: null, card: order }), /already exists/);
+  assert.throws(() => applyEdit([order, item], { old: 'Item', card: order }), /already exists/);
+  assert.throws(() => applyEdit([], { old: 'Order', card: order }), /not found/);
+  assert.throws(() => applyEdit([], { old: null, card: { name: 'A', responsibilities: 'x' } }), /array/);
 });
 
 test('md 한 줄에 담기도록 줄바꿈을 없애고 협력자는 쉼표로 나눈다', () => {

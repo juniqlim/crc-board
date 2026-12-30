@@ -5,7 +5,7 @@ const GAP = 24;
 const COLUMNS = 4;
 
 export function position({ x, y }) {
-  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('위치는 숫자여야 합니다');
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('x and y must be numbers');
   return { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) };
 }
 
@@ -29,7 +29,7 @@ export function arrange(cards) {
 }
 
 export function move(cards, { name, x, y }) {
-  if (!cards.some((c) => c.name === name)) throw new Error(`${name} 카드가 없습니다`);
+  if (!cards.some((c) => c.name === name)) throw new Error(`Card not found: ${name}`);
   const spot = position({ x, y });
   return cards.map((c) => (c.name === name ? { ...c, ...spot } : c));
 }

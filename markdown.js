@@ -1,37 +1,45 @@
 // ## 이름 @x,y   (위치는 생략할 수 있다)
 // - 책임
 //
-// 협력자: A, B
+// Collaborators: A, B   (협력자: 로 써도 된다)
+const COLLABORATORS = /^(협력자|collaborators):(.*)$/i;
+
+// 파일이 쓰던 표기. 저장할 때 그대로 유지한다
+export function labelOf(text) {
+  const line = text.split(/\r?\n/).find((l) => COLLABORATORS.test(l.trim()));
+  return line?.trim().startsWith('협력자') ? '협력자' : 'Collaborators';
+}
+
 export function parse(text) {
   const cards = [];
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
-    const fail = (why) => { throw new Error(`${i + 1}번째 줄: ${why}`); };
+    const fail = (why) => { throw new Error(`Line ${i + 1}: ${why}`); };
     const card = cards.at(-1);
     let m;
     if ((m = line.match(/^##\s+(.+?)(?:\s+@(.*))?$/))) {
-      if (cards.some((c) => c.name === m[1])) fail(`${m[1]} 카드가 이미 있습니다`);
+      if (cards.some((c) => c.name === m[1])) fail(`${m[1]} already exists`);
       const at = m[2]?.match(/^(\d+)\s*,\s*(\d+)$/);
-      if (m[2] !== undefined && !at) fail(`위치는 @x,y로 씁니다 "${line}"`);
+      if (m[2] !== undefined && !at) fail(`write the position as @x,y in "${line}"`);
       const spot = at ? { x: Number(at[1]), y: Number(at[2]) } : {};
       cards.push({ name: m[1], ...spot, responsibilities: [], collaborators: [] });
     } else if (card && (m = line.match(/^-\s+(.+)$/))) {
       card.responsibilities.push(m[1]);
-    } else if (card && (m = line.match(/^협력자:(.*)$/))) {
-      card.collaborators.push(...m[1].split(',').map((v) => v.trim()).filter(Boolean));
+    } else if (card && (m = line.match(COLLABORATORS))) {
+      card.collaborators.push(...m[2].split(',').map((v) => v.trim()).filter(Boolean));
     } else {
-      fail(`카드 형식이 아닙니다 "${line}"`);
+      fail(`not in card format: "${line}"`);
     }
   });
   return cards;
 }
 
-export function format(cards) {
+export function format(cards, label = 'Collaborators') {
   return cards.map(({ name, x, y, responsibilities, collaborators }) => {
     let text = `## ${name}${x === undefined ? '' : ` @${x},${y}`}\n`;
     for (const r of responsibilities) text += `- ${r}\n`;
-    if (collaborators.length) text += `\n협력자: ${collaborators.join(', ')}\n`;
+    if (collaborators.length) text += `\n${label}: ${collaborators.join(', ')}\n`;
     return text;
   }).join('\n');
 }

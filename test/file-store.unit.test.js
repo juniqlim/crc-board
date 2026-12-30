@@ -31,15 +31,15 @@ test('추가와 이동을 파일에 쓴다', async () => {
   const request = fileStore(handle);
   await request('/cards', { old: null, card });
   await request('/move', { name: 'Order', x: 500, y: 300 });
-  assert.equal(handle.text, '## Order @500,300\n- 합계 계산\n\n협력자: Item\n');
+  assert.equal(handle.text, '## Order @500,300\n- 합계 계산\n\nCollaborators: Item\n');
 });
 
 test('깨진 파일이나 권한이 없는 파일은 쓰지 않는다', async () => {
   const broken = fakeHandle('메모');
-  await assert.rejects(fileStore(broken)('/cards', { old: null, card }), /1번째 줄/);
+  await assert.rejects(fileStore(broken)('/cards', { old: null, card }), /Line 1/);
   assert.equal(broken.text, '메모');
   const denied = fakeHandle('', 'denied');
-  await assert.rejects(fileStore(denied)('/cards', { old: null, card }), /권한/);
+  await assert.rejects(fileStore(denied)('/cards', { old: null, card }), /permission/i);
   assert.equal(denied.text, '');
 });
 
@@ -59,4 +59,13 @@ test('임시 보드는 파일 없이 시작하고 다시 열어도 남는다', a
   assert.deepEqual(await fileStore(tempHandle(storage, 1))('/cards'), [], '분할한 임시 보드는 따로 저장된다');
   tempHandle(storage).clear();
   assert.deepEqual(await fileStore(tempHandle(storage))('/cards'), []);
+});
+
+test('한글로 쓴 파일은 고쳐도 한글 표기를 유지한다', async () => {
+  const text = '## A @24,24\n\n협력자: B\n';
+  const handle = fakeHandle(text);
+  const request = fileStore(handle);
+  assert.equal(await request('/text'), text);
+  await request('/move', { name: 'A', x: 30, y: 24 });
+  assert.equal(handle.text, '## A @30,24\n\n협력자: B\n');
 });

@@ -5,7 +5,7 @@ import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applyEdit } from './cards.js';
 import { arrange, move } from './layout.js';
-import { format, parse } from './markdown.js';
+import { format, labelOf, parse } from './markdown.js';
 
 const JS = 'text/javascript; charset=utf-8';
 const HTML = 'text/html; charset=utf-8';
@@ -19,11 +19,11 @@ const assets = {
 };
 
 function load(file) {
-  if (!existsSync(file)) return [];
   try {
-    return arrange(parse(readFileSync(file, 'utf8')));
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    return { cards: arrange(parse(text)), label: labelOf(text) };
   } catch (e) {
-    throw new Error(`${file}을 읽을 수 없습니다: ${e.message}`);
+    throw new Error(`Cannot read ${file}: ${e.message}`);
   }
 }
 
@@ -35,14 +35,18 @@ async function readJson(req) {
 
 export function createApp(files) {
   const update = (change) => (file, body) => {
-    const cards = load(file);
+    const { cards, label } = load(file);
     const next = arrange(attempt(() => change(cards, body)));
-    writeFileSync(file, format(next));
+    writeFileSync(file, format(next, label));
     return next;
   };
   const routes = {
     'GET /name': (file) => basename(file),
-    'GET /cards': load,
+    'GET /cards': (file) => load(file).cards,
+    'GET /text': (file) => {
+      const { cards, label } = load(file);
+      return format(cards, label);
+    },
     'POST /cards': update(applyEdit),
     'POST /move': update(move),
     'POST /clear': update(() => []),
@@ -56,7 +60,7 @@ export function createApp(files) {
 
     const url = new URL(req.url, 'http://localhost');
     const file = files[url.searchParams.get('board') ?? 0];
-    if (!file) return send(404, { error: '없는 보드입니다' });
+    if (!file) return send(404, { error: 'Board not found' });
 
     if (req.method === 'GET' && Object.hasOwn(assets, url.pathname)) {
       const [name, type] = assets[url.pathname];
@@ -66,18 +70,18 @@ export function createApp(files) {
       return res.end(url.pathname === '/' ? text.replace('<html', `<html data-server="${files.length}"`) : text);
     }
     const key = `${req.method} ${url.pathname}`;
-    if (!Object.hasOwn(routes, key)) return send(404, { error: '없는 주소입니다' });
+    if (!Object.hasOwn(routes, key)) return send(404, { error: 'Not found' });
 
     let body;
     if (req.method === 'POST') {
       // 다른 사이트가 폼으로 보내는 요청을 막는다
       if (!req.headers['content-type']?.startsWith('application/json')) {
-        return send(415, { error: 'application/json만 받습니다' });
+        return send(415, { error: 'Only application/json is accepted' });
       }
       try {
         body = await readJson(req);
       } catch {
-        return send(400, { error: '잘못된 JSON입니다' });
+        return send(400, { error: 'Invalid JSON' });
       }
     }
     try {

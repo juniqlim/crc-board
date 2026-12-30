@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>CRC 카드 보드</title>
+<title>CRC Cards</title>
 <style>
   body { margin: 0; height: 100vh; display: flex; }
   iframe { flex: 1; min-width: 0; border: 0; }
@@ -46,7 +46,7 @@ function newTemp() {
   return tempSource(slot);
 }
 
-const types = [{ description: 'CRC 카드', accept: { 'text/markdown': ['.md'] } }];
+const types = [{ description: 'CRC cards', accept: { 'text/markdown': ['.md'] } }];
 
 async function open() {
   if (window.showOpenFilePicker) return (await showOpenFilePicker({ multiple: true, types })).map(fileSource);
@@ -96,7 +96,7 @@ function add(source, afterId) {
   sources.set(id, source);
   const frame = document.createElement('iframe');
   frame.dataset.id = id;
-  frame.title = `보드 ${id + 1}`;
+  frame.title = `Board ${id + 1}`;
   frame.src = `board.html#${id}`;
   const after = frameOf(afterId);
   if (after) after.after(makeDivider(), frame);
@@ -128,7 +128,7 @@ function makeDivider() {
   const el = document.createElement('div');
   let from = null;
   el.className = 'divider';
-  el.title = '끌어서 폭 조절, 두 번 눌러 똑같이';
+  el.title = 'Drag to resize, double-click to reset';
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     const widths = frames().map((f) => f.offsetWidth);

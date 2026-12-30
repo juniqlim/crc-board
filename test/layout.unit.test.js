@@ -22,6 +22,6 @@ test('카드를 옮기고 보드 밖으로는 나가지 않는다', () => {
 });
 
 test('없는 카드나 숫자가 아닌 위치는 거부한다', () => {
-  assert.throws(() => move([], { name: 'A', x: 1, y: 1 }), /없/);
-  assert.throws(() => move([{ name: 'A', x: 1, y: 1 }], { name: 'A', x: '1', y: 1 }), /숫자/);
+  assert.throws(() => move([], { name: 'A', x: 1, y: 1 }), /not found/);
+  assert.throws(() => move([{ name: 'A', x: 1, y: 1 }], { name: 'A', x: '1', y: 1 }), /numbers/);
 });

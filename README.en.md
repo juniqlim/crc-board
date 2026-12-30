@@ -6,7 +6,7 @@ A [CRC card](http://c2.com/doc/oopsla89/paper.html) board shared by people and c
 People move cards around in the browser, agents edit a text file, and both work on the same `crc.md`.
 
 - Cards hold only a name, responsibilities, and collaborators
-- Place 4x6 index cards freely on a board and zoom from 50% to 200%
+- Place 4x6 index cards freely on a board and zoom from 25% to 200%
 - The whole board, positions included, is one Markdown file, so it diffs well in git
 - No dependencies: just Node.js
 
@@ -27,12 +27,12 @@ The local server has no login, so do not expose it to the internet.
 Drag a card to move it and click its text to edit. Changes are saved when you click outside the card.
 Drag an empty part of the board to pan, and zoom with the slider or a trackpad pinch.
 
-- **가져오기 (import):** links a `md` file to the board. Edits go straight to that file, and an agent's changes to it show up within about a second. Pick several to open them side by side.
-- **내보내기 (export):** saves a temporary board as a `md` file and links it. If the board is already linked to a file, it only saves a copy.
-- **+ 분할 / 닫기 (split / close):** opens another temporary board alongside, or closes just that board. Drag the divider to change the widths.
+- **Import:** links a `md` file to the board. Edits go straight to that file, and an agent's changes to it show up within about a second. Pick several to open them side by side.
+- **Export:** saves a temporary board as a `md` file and links it. If the board is already linked to a file, it only saves a copy.
+- **Split / Close:** opens another temporary board alongside, or closes just that board. Drag the divider to change the widths.
 
 Cards on a temporary board stay in that browser only.
-Linking files needs Chrome or Edge. In other browsers, import copies into a temporary board and export downloads a file.
+Linking files needs Chrome or Edge. In other browsers, Import copies into a temporary board and Export downloads a file.
 
 The `crc.md` in this repository is a made-up order example.
 
@@ -43,7 +43,7 @@ The `crc.md` in this repository is a made-up order example.
 - Knows its order lines
 - Calculates the total
 
-협력자: OrderLine, Payment
+Collaborators: OrderLine, Payment
 
 ## OrderLine
 - Calculates the subtotal
@@ -52,7 +52,7 @@ The `crc.md` in this repository is a made-up order example.
 - `## Name @x,y` starts a card. The position is in pixels from the top left, and a card is 300x200.
   Without a position, the card goes to a free spot.
 - `- ` lines are responsibilities.
-- `협력자:` ("collaborators" in Korean) lists collaborators separated by commas. The keyword is currently Korean only, as is the UI.
+- `Collaborators:` lists collaborators separated by commas. The Korean `협력자:` also works, and the board keeps whichever the file uses.
 - Names must be unique. Any other line, such as a note or a `#` title, is an error, and the browser cannot save until it is fixed.
 
 ## Working with an agent

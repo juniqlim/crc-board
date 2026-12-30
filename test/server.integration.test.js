@@ -59,11 +59,11 @@ test('화면을 제공한다', async (t) => {
   assert.match(await res.text(), /CRC/);
 });
 
-test('화면에 50~200% 배율 슬라이더가 있다', async (t) => {
+test('화면에 25~200% 배율 슬라이더가 있다', async (t) => {
   const { url } = await start(t);
   const slider = (await (await fetch(`${url}/board.html`)).text()).match(/<input id="zoom"[^>]*>/)?.[0] ?? '';
   assert.match(slider, /type="range"/);
-  assert.match(slider, /min="50"/);
+  assert.match(slider, /min="25"/);
   assert.match(slider, /max="200"/);
 });
 
@@ -126,4 +126,14 @@ test('화면에 필요한 파일만 제공한다', async (t) => {
   for (const path of ['/server.js', '/package.json', '/crc.md', '/..%2fpackage.json']) {
     assert.equal((await fetch(url + path)).status, 404, path);
   }
+});
+
+test('한글로 쓴 파일은 고쳐도 한글 표기를 유지한다', async (t) => {
+  const { file, url, post } = await start(t);
+  await writeFile(file, '## A @24,24\n\n협력자: B\n');
+  await post({ old: null, card });
+  const text = await readFile(file, 'utf8');
+  assert.match(text, /^협력자: Item$/m);
+  assert.doesNotMatch(text, /Collaborators/);
+  assert.equal(await (await fetch(`${url}/text`)).json(), text);
 });

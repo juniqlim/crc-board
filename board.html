@@ -1,14 +1,23 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>CRC</title>
 <style>
   body { font: 13px/1.45 system-ui, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; color: #222; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #cfd8dc; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 4px 12px; min-height: 26px; background: #fff; border-bottom: 1px solid #cfd8dc; font-size: 12px; }
+  #name { font-size: 13px; }
+  header button { font: inherit; color: #607d8b; padding: 3px 7px; border: 1px solid transparent; border-radius: 3px; background: none; cursor: pointer; }
+  header button:hover { color: #222; background: #eceff1; }
+  header #add { color: #222; border-color: #b0bec5; }
+  header #clear:hover { color: #b00020; background: #fdecee; }
+  .group { display: flex; }
+  #scale { display: flex; align-items: center; gap: 6px; color: #607d8b; }
+  #zoom { width: 84px; height: 14px; margin: 0; accent-color: #546e7a; }
+  #percent { min-width: 34px; }
   [hidden] { display: none !important; }
   #hint { color: #607d8b; }
-  #right { margin-left: auto; display: flex; gap: 12px; }
+  #right { margin-left: auto; }
   #error { color: #b00020; }
   #view { flex: 1; overflow: auto; background: #dfe5e8; }
   #board { position: relative; cursor: grab; }
@@ -29,31 +38,31 @@
 </style>
 <header>
   <strong id="name"></strong>
-  <button id="add">+ 카드</button>
-  <input id="zoom" type="range" min="50" max="200" value="100" aria-label="보드 배율"><output id="percent" for="zoom"></output>
-  <button id="open" title="md 파일을 이 보드에 연다">가져오기</button>
-  <button id="save" title="이 보드를 md 파일로 저장한다">내보내기</button>
-  <button id="split" title="옆에 보드를 하나 더 연다">+ 분할</button>
+  <button id="add">+ Card</button>
+  <span id="scale"><input id="zoom" type="range" min="25" max="200" value="100" aria-label="Zoom"><output id="percent" for="zoom"></output></span>
+  <span class="group">
+    <button id="open" title="Open a .md file in this board">Import</button>
+    <button id="save" title="Save this board as a .md file">Export</button>
+    <button id="split" title="Open another board alongside">Split</button>
+  </span>
   <span id="hint"></span>
   <span id="error" role="alert"></span>
-  <span id="right">
-    <button id="clear">전체 삭제</button>
-    <button id="close" title="이 보드만 닫는다. 파일은 지우지 않는다" hidden>닫기</button>
+  <span id="right" class="group">
+    <button id="clear" title="Delete every card on this board">Clear</button>
+    <button id="close" title="Close this board. The file is kept" hidden>Close</button>
   </span>
 </header>
 <div id="view"><main id="board"></main></div>
 <template>
   <section class="card">
-    <div class="head"><input placeholder="이름" aria-label="이름"><button class="del" aria-label="삭제" title="삭제">×</button></div>
+    <div class="head"><input placeholder="Name" aria-label="Name"><button class="del" aria-label="Delete card" title="Delete card">×</button></div>
     <div class="body">
-      <textarea class="r" placeholder="책임" aria-label="책임, 한 줄에 하나"></textarea>
-      <textarea class="c" placeholder="협력자" aria-label="협력자, 한 줄에 하나"></textarea>
+      <textarea class="r" placeholder="Responsibilities" aria-label="Responsibilities, one per line"></textarea>
+      <textarea class="c" placeholder="Collaborators" aria-label="Collaborators, one per line"></textarea>
     </div>
   </section>
 </template>
 <script type="module">
-import { format } from './markdown.js';
-
 const view = document.querySelector('#view');
 const board = document.querySelector('#board');
 const error = document.querySelector('#error');
@@ -75,7 +84,7 @@ async function use(source) {
   ({ request, temp } = source);
   stack.clear();
   document.title = document.querySelector('#name').textContent = await request('/name');
-  document.querySelector('#hint').textContent = temp ? '이 브라우저에만 저장됨' : '';
+  document.querySelector('#hint').textContent = temp ? 'Saved in this browser only' : '';
 }
 
 function onClick(selector, work) {
@@ -286,13 +295,13 @@ onClick('#open', async () => {
 onClick('#save', async () => {
   const write = await shell.chooseSave(temp ? 'crc.md' : document.title);
   enqueue(async () => {
-    const saved = await write(format(await request('/cards')));
+    const saved = await write(await request('/text'));
     if (temp && saved) {
       const old = temp;
       await use(saved);
       old.clear();
     } else {
-      document.querySelector('#hint').textContent = '사본을 저장했습니다';
+      document.querySelector('#hint').textContent = 'Copy saved';
     }
   });
 });
@@ -301,14 +310,14 @@ onClick('#split', () => shell.add(shell.newTemp(), id));
 
 onClick('#close', () => enqueue(async () => {
   const count = board.children.length;
-  if (temp && count && !confirm(`파일로 내보내지 않은 카드 ${count}장이 사라집니다. 닫을까요?`)) return;
+  if (temp && count && !confirm(`Close this board? Cards not exported to a file will be lost (${count}).`)) return;
   temp?.clear();
   shell.close(id);
 }));
 
 document.querySelector('#clear').onclick = () => {
   const count = board.children.length;
-  if (!count || !confirm(`${document.title}의 카드 ${count}장을 모두 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  if (!count || !confirm(`Delete all cards in ${document.title} (${count})? This cannot be undone.`)) return;
   enqueue(async () => {
     await request('/clear', {});
     board.replaceChildren();
