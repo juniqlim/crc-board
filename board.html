@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>CRC</title>
+<style>
+  body { font: 13px/1.45 system-ui, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; color: #222; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #cfd8dc; }
+  [hidden] { display: none !important; }
+  #hint { color: #607d8b; }
+  #right { margin-left: auto; display: flex; gap: 12px; }
+  #error { color: #b00020; }
+  #view { flex: 1; overflow: auto; background: #dfe5e8; }
+  #board { position: relative; cursor: grab; }
+  #board.panning { cursor: grabbing; }
+  .card { position: absolute; width: 300px; height: 200px; box-sizing: border-box; display: flex; flex-direction: column;
+    padding: 6px 10px; background: #fffef8; border-radius: 3px; box-shadow: 0 1px 4px #0005; cursor: grab; touch-action: none; }
+  .card.dragging { box-shadow: 0 8px 18px #0006; cursor: grabbing; }
+  .card.dragging * { cursor: grabbing; }
+  .card:focus-within { outline: 2px solid #5c8fbd; }
+  .head { display: flex; border-bottom: 1px solid #e57373; }
+  .del { border: 0; background: none; color: #90a4ae; font-size: 16px; cursor: pointer; }
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; }
+  .body textarea + textarea { border-left: 1px solid #cfd8dc; }
+  .card input, textarea { font: inherit; color: inherit; width: 100%; min-width: 0; box-sizing: border-box; border: 0;
+    border-radius: 0; outline: 0; background: none; padding: 4px; resize: none; }
+  .card input { font-weight: 700; font-size: 15px; }
+  .card:not(:focus-within) :is(input, textarea) { cursor: inherit; }
+</style>
+<header>
+  <strong id="name"></strong>
+  <button id="add">+ 카드</button>
+  <input id="zoom" type="range" min="50" max="200" value="100" aria-label="보드 배율"><output id="percent" for="zoom"></output>
+  <button id="open" title="md 파일을 이 보드에 연다">가져오기</button>
+  <button id="save" title="이 보드를 md 파일로 저장한다">내보내기</button>
+  <button id="split" title="옆에 보드를 하나 더 연다">+ 분할</button>
+  <span id="hint"></span>
+  <span id="error" role="alert"></span>
+  <span id="right">
+    <button id="clear">전체 삭제</button>
+    <button id="close" title="이 보드만 닫는다. 파일은 지우지 않는다" hidden>닫기</button>
+  </span>
+</header>
+<div id="view"><main id="board"></main></div>
+<template>
+  <section class="card">
+    <div class="head"><input placeholder="이름" aria-label="이름"><button class="del" aria-label="삭제" title="삭제">×</button></div>
+    <div class="body">
+      <textarea class="r" placeholder="책임" aria-label="책임, 한 줄에 하나"></textarea>
+      <textarea class="c" placeholder="협력자" aria-label="협력자, 한 줄에 하나"></textarea>
+    </div>
+  </section>
+</template>
+<script type="module">
+import { format } from './markdown.js';
+
+const view = document.querySelector('#view');
+const board = document.querySelector('#board');
+const error = document.querySelector('#error');
+const zoom = document.querySelector('#zoom');
+const template = document.querySelector('template');
+// 보드를 열고 닫는 일은 바깥 화면(index.html)이 맡는다
+if (parent === window) location.replace('./');
+const { shell } = parent;
+const id = Number(location.hash.slice(1));
+let { request, temp } = shell.sources.get(id);
+let shown = '';
+let edits = 0;
+let top_ = 0;
+let scale = 1;
+const stack = new Map(); // 카드이름 → 쌓인 순서. 이 화면에서만 기억한다
+let queue = Promise.resolve();
+
+async function use(source) {
+  ({ request, temp } = source);
+  stack.clear();
+  document.title = document.querySelector('#name').textContent = await request('/name');
+  document.querySelector('#hint').textContent = temp ? '이 브라우저에만 저장됨' : '';
+}
+
+function onClick(selector, work) {
+  document.querySelector(selector).onclick = async () => {
+    try {
+      await work();
+    } catch (e) {
+      if (e.name !== 'AbortError') error.textContent = e.message;
+    }
+  };
+}
+
+function enqueue(work) {
+  edits++;
+  queue = queue.then(async () => {
+    try {
+      await work();
+      error.textContent = '';
+    } catch (e) {
+      error.textContent = e.message;
+    }
+    shown = '';
+  });
+}
+
+function read(el) {
+  const lines = (s) => el.querySelector(s).value.split('\n').map((v) => v.trim()).filter(Boolean);
+  return { name: el.querySelector('input').value.trim(), responsibilities: lines('.r'), collaborators: lines('.c') };
+}
+
+function saveCard(el) {
+  enqueue(async () => {
+    if (!el.isConnected) return;
+    const card = read(el);
+    await request('/cards', { old: el.old, card: el.old === null ? { ...card, x: el.x, y: el.y } : card });
+    stack.set(card.name, el.style.zIndex);
+    el.old = card.name;
+    el.dirty = JSON.stringify(read(el)) !== JSON.stringify(card);
+  });
+}
+
+function removeCard(el) {
+  enqueue(async () => {
+    if (!el.isConnected) return;
+    if (el.old !== null) await request('/cards', { old: el.old, card: null });
+    el.remove();
+  });
+}
+
+function place(el, x, y) {
+  el.x = Math.max(0, x);
+  el.y = Math.max(0, y);
+  el.style.left = `${el.x}px`;
+  el.style.top = `${el.y}px`;
+}
+
+function fitBoard() {
+  const cards = [...board.children];
+  const size = (axis, screen) => Math.max(screen / scale, ...cards.map((el) => el[axis] + 600));
+  board.style.width = `${size('x', view.clientWidth)}px`;
+  board.style.height = `${size('y', view.clientHeight)}px`;
+}
+
+function makeDraggable(el) {
+  let from = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const field = e.target.closest('input, textarea');
+    const active = el.contains(document.activeElement);
+    if (field && active) return; // 편집 중인 카드에서는 글자를 선택한다
+    if (!active) document.activeElement?.blur();
+    from = { px: e.clientX, py: e.clientY, x: el.x, y: el.y, field, moved: false };
+    el.dragging = true;
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('mousedown', (e) => { if (from) e.preventDefault(); });
+  el.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const dx = e.clientX - from.px;
+    const dy = e.clientY - from.py;
+    if (!from.moved && Math.hypot(dx, dy) < 4) return;
+    if (!from.moved) el.style.zIndex = ++top_;
+    from.moved = true;
+    el.classList.add('dragging');
+    place(el, from.x + dx / scale, from.y + dy / scale);
+  });
+  const end = (e) => {
+    if (!from) return;
+    const { moved, field } = from;
+    from = null;
+    el.dragging = false;
+    el.classList.remove('dragging');
+    if (moved) {
+      fitBoard();
+      enqueue(async () => { 
+        if (!el.isConnected || el.old === null) return;
+        stack.set(el.old, el.style.zIndex);
+        await request('/move', { name: el.old, x: el.x, y: el.y });
+      });
+    } else if (field && e.type === 'pointerup') {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+// 보드의 빈 곳을 끌면 보이는 곳이 움직인다. 터치는 브라우저 스크롤에 맡긴다
+let pan = null;
+board.addEventListener('pointerdown', (e) => {
+  if (e.target !== board || e.button !== 0 || e.pointerType === 'touch') return;
+  document.activeElement?.blur();
+  pan = { x: e.clientX + view.scrollLeft, y: e.clientY + view.scrollTop };
+  board.setPointerCapture(e.pointerId);
+  board.classList.add('panning');
+});
+board.addEventListener('mousedown', (e) => { if (pan) e.preventDefault(); });
+board.addEventListener('pointermove', (e) => {
+  if (pan) view.scrollTo(pan.x - e.clientX, pan.y - e.clientY);
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  board.addEventListener(type, () => {
+    pan = null;
+    board.classList.remove('panning');
+  });
+}
+
+function show(card, old) {
+  const el = template.content.firstElementChild.cloneNode(true);
+  el.old = old;
+  el.dirty = old === null;
+  el.querySelector('input').value = card.name;
+  el.querySelector('.r').value = (card.responsibilities ?? []).join('\n');
+  el.querySelector('.c').value = (card.collaborators ?? []).join('\n');
+  el.addEventListener('input', () => { el.dirty = true; });
+  el.addEventListener('focusout', (e) => {
+    if (el.contains(e.relatedTarget) || !el.dirty) return;
+    const c = read(el);
+    if (el.old === null && !c.name && !c.responsibilities.length && !c.collaborators.length) return el.remove();
+    saveCard(el);
+  });
+  el.querySelector('.del').onclick = () => removeCard(el);
+  makeDraggable(el);
+  place(el, card.x, card.y);
+  board.append(el);
+  return el;
+}
+
+const busy = () => board.contains(document.activeElement) || [...board.children].some((el) => el.dirty || el.dragging);
+
+async function refresh() {
+  if (busy()) return;
+  const before = edits;
+  try {
+    const cards = await request('/cards');
+    if (busy() || before !== edits) return;
+    error.textContent = '';
+    if (JSON.stringify(cards) === shown) return;
+    board.replaceChildren();
+    for (const card of cards) show(card, card.name).style.zIndex = stack.get(card.name) ?? 0;
+    shown = JSON.stringify(cards);
+    fitBoard();
+  } catch (e) {
+    error.textContent = e.message;
+  }
+}
+
+// (ax, ay)는 화면에서 그대로 있어야 할 지점
+function applyZoom(ax = view.clientWidth / 2, ay = view.clientHeight / 2) {
+  const x = (view.scrollLeft + ax) / scale;
+  const y = (view.scrollTop + ay) / scale;
+  scale = zoom.value / 100;
+  board.style.zoom = scale;
+  fitBoard();
+  view.scrollLeft = x * scale - ax;
+  view.scrollTop = y * scale - ay;
+  document.querySelector('#percent').textContent = `${zoom.value}%`;
+  localStorage.setItem('zoom', zoom.value);
+}
+zoom.value = localStorage.getItem('zoom') ?? 100;
+zoom.oninput = () => applyZoom();
+// 트랙패드 핀치는 ctrl+wheel로 들어온다. 범위 제한은 range input이 한다
+view.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  zoom.value = zoom.valueAsNumber - Math.max(-10, Math.min(10, e.deltaY));
+  const box = view.getBoundingClientRect();
+  applyZoom(e.clientX - box.left, e.clientY - box.top);
+}, { passive: false });
+addEventListener('resize', fitBoard);
+// 나란히 띄운 보드끼리 배율을 맞춘다
+addEventListener('storage', (e) => {
+  if (e.key !== 'zoom' || !e.newValue) return;
+  zoom.value = e.newValue;
+  applyZoom();
+});
+
+onClick('#open', async () => {
+  const [first, ...rest] = await shell.open();
+  enqueue(async () => { // 진행 중인 저장이 끝난 뒤 옮겨간다
+    board.replaceChildren();
+    await use(first);
+    rest.reverse().forEach((source) => shell.add(source, id));
+  });
+});
+
+onClick('#save', async () => {
+  const write = await shell.chooseSave(temp ? 'crc.md' : document.title);
+  enqueue(async () => {
+    const saved = await write(format(await request('/cards')));
+    if (temp && saved) {
+      const old = temp;
+      await use(saved);
+      old.clear();
+    } else {
+      document.querySelector('#hint').textContent = '사본을 저장했습니다';
+    }
+  });
+});
+
+onClick('#split', () => shell.add(shell.newTemp(), id));
+
+onClick('#close', () => enqueue(async () => {
+  const count = board.children.length;
+  if (temp && count && !confirm(`파일로 내보내지 않은 카드 ${count}장이 사라집니다. 닫을까요?`)) return;
+  temp?.clear();
+  shell.close(id);
+}));
+
+document.querySelector('#clear').onclick = () => {
+  const count = board.children.length;
+  if (!count || !confirm(`${document.title}의 카드 ${count}장을 모두 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  enqueue(async () => {
+    await request('/clear', {});
+    board.replaceChildren();
+  });
+};
+
+document.querySelector('#add').onclick = () => {
+  const x = (view.scrollLeft + view.clientWidth / 2) / scale - 150;
+  const y = (view.scrollTop + view.clientHeight / 2) / scale - 100;
+  const el = show({ name: '', x, y }, null);
+  el.style.zIndex = ++top_;
+  el.querySelector('input').focus();
+};
+
+shell.onCount(id, (count) => { document.querySelector('#close').hidden = count < 2; });
+await use({ request, temp });
+applyZoom();
+refresh();
+setInterval(refresh, 1000);
+</script>
+</html>

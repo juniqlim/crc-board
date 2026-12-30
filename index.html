@@ -2,157 +2,130 @@
 <html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>CRC</title>
+<title>CRC 카드 보드</title>
 <style>
-  body { font: 13px/1.45 system-ui, sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; color: #222; }
-  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #cfd8dc; }
-  [hidden] { display: none !important; }
-  #files { display: flex; align-items: center; gap: 12px; }
-  #hint { color: #607d8b; }
-  body.compare { flex-direction: row; }
+  body { margin: 0; height: 100vh; display: flex; }
+  iframe { flex: 1; min-width: 0; border: 0; }
   .divider { width: 8px; background: #90a4ae; cursor: col-resize; touch-action: none; }
   .divider:hover, .resizing .divider { background: #5c8fbd; }
   .resizing iframe { pointer-events: none; }
-  iframe { flex: 1; min-width: 0; border: 0; background: #fff; }
-  #clear { margin-left: auto; order: 1; }
-  #error { color: #b00020; }
-  #view { flex: 1; overflow: auto; background: #dfe5e8; }
-  #board { position: relative; cursor: grab; }
-  #board.panning { cursor: grabbing; }
-  .card { position: absolute; width: 300px; height: 200px; box-sizing: border-box; display: flex; flex-direction: column;
-    padding: 6px 10px; background: #fffef8; border-radius: 3px; box-shadow: 0 1px 4px #0005; cursor: grab; touch-action: none; }
-  .card.dragging { box-shadow: 0 8px 18px #0006; cursor: grabbing; }
-  .card.dragging * { cursor: grabbing; }
-  .card:focus-within { outline: 2px solid #5c8fbd; }
-  .head { display: flex; border-bottom: 1px solid #e57373; }
-  .del { border: 0; background: none; color: #90a4ae; font-size: 16px; cursor: pointer; }
-  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; }
-  .body textarea + textarea { border-left: 1px solid #cfd8dc; }
-  .card input, textarea { font: inherit; color: inherit; width: 100%; min-width: 0; box-sizing: border-box; border: 0;
-    border-radius: 0; outline: 0; background: none; padding: 4px; resize: none; }
-  .card input { font-weight: 700; font-size: 15px; }
-  .card:not(:focus-within) :is(input, textarea) { cursor: inherit; }
 </style>
-<header hidden>
-  <strong id="name"></strong>
-  <button id="add">+ 카드</button>
-  <input id="zoom" type="range" min="50" max="200" value="100" aria-label="보드 배율"><output id="percent" for="zoom"></output>
-  <span id="files" hidden>
-    <button id="open">파일 열기</button><button id="save">파일로 저장</button>
-    <span id="hint">이 브라우저에만 저장됩니다. 서버로 전송되지 않습니다. <a href="https://github.com/juniqlim/crc-board">사용법</a></span>
-  </span>
-  <button id="clear">전체 삭제</button>
-  <span id="error" role="alert"></span>
-</header>
-<div id="view" hidden><main id="board"></main></div>
-<template>
-  <section class="card">
-    <div class="head"><input placeholder="이름" aria-label="이름"><button class="del" aria-label="삭제" title="삭제">×</button></div>
-    <div class="body">
-      <textarea class="r" placeholder="책임" aria-label="책임, 한 줄에 하나"></textarea>
-      <textarea class="c" placeholder="협력자" aria-label="협력자, 한 줄에 하나"></textarea>
-    </div>
-  </section>
-</template>
+<body>
 <script type="module">
-const view = document.querySelector('#view');
-const board = document.querySelector('#board');
-const error = document.querySelector('#error');
-const zoom = document.querySelector('#zoom');
-const template = document.querySelector('template');
-const boardParam = new URLSearchParams(location.search).get('board');
-const query = `?board=${boardParam ?? 0}`;
-let request;
-let timer;
-let shown = '';
-let edits = 0;
-let top_ = 0;
-let scale = 1;
-const stack = new Map(); // 카드이름 → 쌓인 순서. 이 화면에서만 기억한다
-let queue = Promise.resolve();
+import { fileStore, tempHandle } from './file-store.js';
+import { parse } from './markdown.js';
 
-async function serverStore(path, data) {
-  const res = await fetch(path + query, data && {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error);
-  return body;
+// 보드마다 board.html을 iframe으로 띄운다. 파일 핸들은 보드가 닫혀도 살아 있도록 여기서 만든다
+const sources = new Map(); // 보드 id → { request, temp }
+const listeners = new Map();
+let nextId = 0;
+
+const serverSource = (i) => ({
+  async request(path, data) {
+    const res = await fetch(`${path}?board=${i}`, data && {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    return body;
+  },
+});
+const fileSource = (handle) => ({ request: fileStore(handle) });
+const tempSource = (slot) => {
+  const temp = tempHandle(localStorage, slot);
+  return { request: fileStore(temp), temp };
+};
+
+const openSlots = new Set();
+function newTemp() {
+  let slot = 0;
+  while (openSlots.has(slot)) slot++;
+  openSlots.add(slot);
+  return tempSource(slot);
 }
 
-// 서버가 없는 정적 배포에서는 임시 보드로 시작하고, 파일을 열거나 저장하면 그 파일로 옮겨간다
-async function chooseStore() {
-  const { server } = document.documentElement.dataset;
-  if (server > 1 && boardParam === null) return compare(Number(server));
-  if (server !== undefined) return serverStore;
-  const { fileStore, tempHandle } = await import('./file-store.js');
-  if (window !== parent) return fileStore(parent.handles[boardParam]);
+const types = [{ description: 'CRC 카드', accept: { 'text/markdown': ['.md'] } }];
 
-  const temp = tempHandle(localStorage);
-  const openButton = document.querySelector('#open');
-  const saveButton = document.querySelector('#save');
-  const hint = document.querySelector('#hint');
-  document.querySelector('#files').hidden = false;
-  if (!window.showOpenFilePicker) {
-    openButton.hidden = saveButton.hidden = true;
-    hint.prepend('파일 열기와 저장은 Chrome이나 Edge에서 됩니다. ');
-    return fileStore(temp);
-  }
+async function open() {
+  if (window.showOpenFilePicker) return (await showOpenFilePicker({ multiple: true, types })).map(fileSource);
 
-  const types = [{ description: 'CRC 카드', accept: { 'text/markdown': ['.md'] } }];
-  const pick = (button, choose, use) => {
-    button.onclick = async () => {
-      try {
-        const handles = await choose();
-        enqueue(() => use(handles)); // 진행 중인 저장이 끝난 뒤 옮겨간다
-      } catch (e) {
-        if (e.name !== 'AbortError') error.textContent = e.message;
-      }
+  // 파일에 직접 쓸 수 없는 브라우저에서는 내용을 새 임시 보드로 복사한다
+  const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.md', multiple: true });
+  const files = await new Promise((resolve) => {
+    input.onchange = () => resolve([...input.files]);
+    input.click();
+  });
+  const texts = await Promise.all(files.map((f) => f.text()));
+  texts.forEach(parse); // 하나라도 형식이 틀리면 아무것도 열지 않는다
+  return Promise.all(texts.map(async (text) => {
+    const source = newTemp();
+    const out = await source.temp.createWritable();
+    await out.write(text);
+    return source;
+  }));
+}
+
+// 저장할 곳을 먼저 고르고, 내용을 받아 쓰는 함수를 돌려준다
+async function chooseSave(suggestedName) {
+  if (window.showSaveFilePicker) {
+    const handle = await showSaveFilePicker({ suggestedName, types });
+    return async (text) => {
+      const out = await handle.createWritable();
+      await out.write(text);
+      await out.close();
+      return fileSource(handle);
     };
+  }
+  return async (text) => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+    link.download = suggestedName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    return null;
   };
-  const use = (handle) => {
-    request = fileStore(handle);
-    saveButton.hidden = hint.hidden = true;
-    showName();
-  };
-  pick(openButton, () => showOpenFilePicker({ multiple: true, types }), (handles) => {
-    if (handles.length > 1) {
-      window.handles = handles;
-      return compare(handles.length);
-    }
-    board.replaceChildren();
-    use(handles[0]);
-  });
-  pick(saveButton, () => showSaveFilePicker({ suggestedName: 'crc.md', types }), async (handle) => {
-    const out = await handle.createWritable();
-    await out.write(await (await temp.getFile()).text());
-    await out.close();
-    use(handle);
-    localStorage.removeItem('board');
-  });
-  return fileStore(temp);
 }
 
-// 보드를 iframe으로 나란히 띄운다. 이 화면 자체에는 보드가 없다
-function compare(count) {
-  clearInterval(timer);
-  document.body.className = 'compare';
-  document.body.replaceChildren();
-  for (let i = 0; i < count; i++) {
-    if (i) document.body.append(makeDivider());
-    const frame = document.createElement('iframe');
-    frame.src = `?board=${i}`;
-    frame.title = `보드 ${i + 1}`;
-    document.body.append(frame);
-  }
+const frameOf = (id) => document.querySelector(`iframe[data-id="${id}"]`);
+const notify = () => listeners.forEach((listener) => listener(sources.size));
+
+function add(source, afterId) {
+  const id = nextId++;
+  sources.set(id, source);
+  const frame = document.createElement('iframe');
+  frame.dataset.id = id;
+  frame.title = `보드 ${id + 1}`;
+  frame.src = `board.html#${id}`;
+  const after = frameOf(afterId);
+  if (after) after.after(makeDivider(), frame);
+  else document.body.append(frame);
+  resetWidths();
+  notify();
+  return id;
 }
+
+function close(id) {
+  const frame = frameOf(id);
+  (frame.previousElementSibling?.matches('.divider') ? frame.previousElementSibling : frame.nextElementSibling).remove();
+  sources.delete(id);
+  listeners.delete(id);
+  notify();
+  frame.remove();
+}
+
+function onCount(id, listener) {
+  listeners.set(id, listener);
+  listener(sources.size);
+}
+
+const frames = () => [...document.querySelectorAll('iframe')];
+const resetWidths = () => frames().forEach((f) => { f.style.flexGrow = 1; });
 
 // 경계선을 끌면 양옆 보드의 폭이 바뀌고, 두 번 누르면 모두 같아진다
 function makeDivider() {
   const el = document.createElement('div');
-  const frames = () => [...document.querySelectorAll('iframe')];
   let from = null;
   el.className = 'divider';
   el.title = '끌어서 폭 조절, 두 번 눌러 똑같이';
@@ -160,7 +133,7 @@ function makeDivider() {
     if (e.button !== 0) return;
     const widths = frames().map((f) => f.offsetWidth);
     frames().forEach((f, i) => { f.style.flexGrow = widths[i]; });
-    from = { x: e.clientX, left: el.previousSibling.offsetWidth, right: el.nextSibling.offsetWidth };
+    from = { x: e.clientX, left: el.previousElementSibling.offsetWidth, right: el.nextElementSibling.offsetWidth };
     el.setPointerCapture(e.pointerId);
     document.body.classList.add('resizing');
   });
@@ -168,8 +141,8 @@ function makeDivider() {
     if (!from) return;
     const min = 150;
     const dx = Math.max(min - from.left, Math.min(from.right - min, e.clientX - from.x));
-    el.previousSibling.style.flexGrow = from.left + dx;
-    el.nextSibling.style.flexGrow = from.right - dx;
+    el.previousElementSibling.style.flexGrow = from.left + dx;
+    el.nextElementSibling.style.flexGrow = from.right - dx;
   });
   for (const type of ['pointerup', 'pointercancel']) {
     el.addEventListener(type, () => {
@@ -177,225 +150,22 @@ function makeDivider() {
       document.body.classList.remove('resizing');
     });
   }
-  el.addEventListener('dblclick', () => frames().forEach((f) => { f.style.flexGrow = 1; }));
+  el.addEventListener('dblclick', resetWidths);
   return el;
 }
 
-async function showName() {
-  document.title = document.querySelector('#name').textContent = await request('/name');
-}
+window.shell = { sources, open, chooseSave, newTemp, add, close, onCount };
 
-function enqueue(work) {
-  edits++;
-  queue = queue.then(async () => {
-    try {
-      await work();
-      error.textContent = '';
-    } catch (e) {
-      error.textContent = e.message;
-    }
-    shown = '';
-  });
-}
-
-function read(el) {
-  const lines = (s) => el.querySelector(s).value.split('\n').map((v) => v.trim()).filter(Boolean);
-  return { name: el.querySelector('input').value.trim(), responsibilities: lines('.r'), collaborators: lines('.c') };
-}
-
-function saveCard(el) {
-  enqueue(async () => {
-    if (!el.isConnected) return;
-    const card = read(el);
-    await request('/cards', { old: el.old, card: el.old === null ? { ...card, x: el.x, y: el.y } : card });
-    stack.set(card.name, el.style.zIndex);
-    el.old = card.name;
-    el.dirty = JSON.stringify(read(el)) !== JSON.stringify(card);
-  });
-}
-
-function removeCard(el) {
-  enqueue(async () => {
-    if (!el.isConnected) return;
-    if (el.old !== null) await request('/cards', { old: el.old, card: null });
-    el.remove();
-  });
-}
-
-function place(el, x, y) {
-  el.x = Math.max(0, x);
-  el.y = Math.max(0, y);
-  el.style.left = `${el.x}px`;
-  el.style.top = `${el.y}px`;
-}
-
-function fitBoard() {
-  const cards = [...board.children];
-  const size = (axis, screen) => Math.max(screen / scale, ...cards.map((el) => el[axis] + 600));
-  board.style.width = `${size('x', view.clientWidth)}px`;
-  board.style.height = `${size('y', view.clientHeight)}px`;
-}
-
-function makeDraggable(el) {
-  let from = null;
-  el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button')) return;
-    const field = e.target.closest('input, textarea');
-    const active = el.contains(document.activeElement);
-    if (field && active) return; // 편집 중인 카드에서는 글자를 선택한다
-    if (!active) document.activeElement?.blur();
-    from = { px: e.clientX, py: e.clientY, x: el.x, y: el.y, field, moved: false };
-    el.dragging = true;
-    el.setPointerCapture(e.pointerId);
-  });
-  el.addEventListener('mousedown', (e) => { if (from) e.preventDefault(); });
-  el.addEventListener('pointermove', (e) => {
-    if (!from) return;
-    const dx = e.clientX - from.px;
-    const dy = e.clientY - from.py;
-    if (!from.moved && Math.hypot(dx, dy) < 4) return;
-    if (!from.moved) el.style.zIndex = ++top_;
-    from.moved = true;
-    el.classList.add('dragging');
-    place(el, from.x + dx / scale, from.y + dy / scale);
-  });
-  const end = (e) => {
-    if (!from) return;
-    const { moved, field } = from;
-    from = null;
-    el.dragging = false;
-    el.classList.remove('dragging');
-    if (moved) {
-      fitBoard();
-      enqueue(async () => { 
-        if (!el.isConnected || el.old === null) return;
-        stack.set(el.old, el.style.zIndex);
-        await request('/move', { name: el.old, x: el.x, y: el.y });
-      });
-    } else if (field && e.type === 'pointerup') {
-      field.focus();
-      field.setSelectionRange(field.value.length, field.value.length);
-    }
-  };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
-}
-
-// 보드의 빈 곳을 끌면 보이는 곳이 움직인다. 터치는 브라우저 스크롤에 맡긴다
-let pan = null;
-board.addEventListener('pointerdown', (e) => {
-  if (e.target !== board || e.button !== 0 || e.pointerType === 'touch') return;
-  document.activeElement?.blur();
-  pan = { x: e.clientX + view.scrollLeft, y: e.clientY + view.scrollTop };
-  board.setPointerCapture(e.pointerId);
-  board.classList.add('panning');
-});
-board.addEventListener('mousedown', (e) => { if (pan) e.preventDefault(); });
-board.addEventListener('pointermove', (e) => {
-  if (pan) view.scrollTo(pan.x - e.clientX, pan.y - e.clientY);
-});
-for (const type of ['pointerup', 'pointercancel']) {
-  board.addEventListener(type, () => {
-    pan = null;
-    board.classList.remove('panning');
-  });
-}
-
-function show(card, old) {
-  const el = template.content.firstElementChild.cloneNode(true);
-  el.old = old;
-  el.dirty = old === null;
-  el.querySelector('input').value = card.name;
-  el.querySelector('.r').value = (card.responsibilities ?? []).join('\n');
-  el.querySelector('.c').value = (card.collaborators ?? []).join('\n');
-  el.addEventListener('input', () => { el.dirty = true; });
-  el.addEventListener('focusout', (e) => {
-    if (el.contains(e.relatedTarget) || !el.dirty) return;
-    const c = read(el);
-    if (el.old === null && !c.name && !c.responsibilities.length && !c.collaborators.length) return el.remove();
-    saveCard(el);
-  });
-  el.querySelector('.del').onclick = () => removeCard(el);
-  makeDraggable(el);
-  place(el, card.x, card.y);
-  board.append(el);
-  return el;
-}
-
-const busy = () => board.contains(document.activeElement) || [...board.children].some((el) => el.dirty || el.dragging);
-
-async function refresh() {
-  if (busy()) return;
-  const before = edits;
-  try {
-    const cards = await request('/cards');
-    if (busy() || before !== edits) return;
-    error.textContent = '';
-    if (JSON.stringify(cards) === shown) return;
-    board.replaceChildren();
-    for (const card of cards) show(card, card.name).style.zIndex = stack.get(card.name) ?? 0;
-    shown = JSON.stringify(cards);
-    fitBoard();
-  } catch (e) {
-    error.textContent = e.message;
+const count = Number(document.documentElement.dataset.server ?? 0);
+let last;
+for (let i = 0; i < count; i++) last = add(serverSource(i), last);
+if (!count) {
+  last = add(newTemp());
+  // 지난번에 분할해 두고 내보내지 않은 임시 보드도 되살린다
+  const saved = Object.keys(localStorage).filter((k) => localStorage.getItem(k)).map((k) => Number(k.match(/^board-(\d+)$/)?.[1])).filter(Boolean).sort((a, b) => a - b);
+  for (const slot of saved) {
+    openSlots.add(slot);
+    last = add(tempSource(slot), last);
   }
 }
-
-// (ax, ay)는 화면에서 그대로 있어야 할 지점
-function applyZoom(ax = view.clientWidth / 2, ay = view.clientHeight / 2) {
-  const x = (view.scrollLeft + ax) / scale;
-  const y = (view.scrollTop + ay) / scale;
-  scale = zoom.value / 100;
-  board.style.zoom = scale;
-  fitBoard();
-  view.scrollLeft = x * scale - ax;
-  view.scrollTop = y * scale - ay;
-  document.querySelector('#percent').textContent = `${zoom.value}%`;
-  localStorage.setItem('zoom', zoom.value);
-}
-zoom.value = localStorage.getItem('zoom') ?? 100;
-zoom.oninput = () => applyZoom();
-// 트랙패드 핀치는 ctrl+wheel로 들어온다. 범위 제한은 range input이 한다
-view.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return;
-  e.preventDefault();
-  zoom.value = zoom.valueAsNumber - Math.max(-10, Math.min(10, e.deltaY));
-  const box = view.getBoundingClientRect();
-  applyZoom(e.clientX - box.left, e.clientY - box.top);
-}, { passive: false });
-addEventListener('resize', fitBoard);
-// 나란히 띄운 보드끼리 배율을 맞춘다
-addEventListener('storage', (e) => {
-  if (e.key !== 'zoom' || !e.newValue) return;
-  zoom.value = e.newValue;
-  applyZoom();
-});
-
-document.querySelector('#clear').onclick = () => {
-  const count = board.children.length;
-  if (!count || !confirm(`${document.title}의 카드 ${count}장을 모두 삭제할까요? 되돌릴 수 없습니다.`)) return;
-  enqueue(async () => {
-    await request('/clear', {});
-    board.replaceChildren();
-  });
-};
-
-document.querySelector('#add').onclick = () => {
-  const x = (view.scrollLeft + view.clientWidth / 2) / scale - 150;
-  const y = (view.scrollTop + view.clientHeight / 2) / scale - 100;
-  const el = show({ name: '', x, y }, null);
-  el.style.zIndex = ++top_;
-  el.querySelector('input').focus();
-};
-
-request = await chooseStore();
-if (request) {
-  document.querySelector('header').hidden = false;
-  view.hidden = false;
-  showName();
-  applyZoom();
-  refresh();
-  timer = setInterval(refresh, 1000);
-}
 </script>
-</html>

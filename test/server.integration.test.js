@@ -54,14 +54,14 @@ test('잘못된 수정은 400, JSON이 아니면 415', async (t) => {
 
 test('화면을 제공한다', async (t) => {
   const { url } = await start(t);
-  const res = await fetch(`${url}/?board=0`);
+  const res = await fetch(`${url}/board.html`);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /CRC/);
 });
 
 test('화면에 50~200% 배율 슬라이더가 있다', async (t) => {
   const { url } = await start(t);
-  const slider = (await (await fetch(`${url}/?board=0`)).text()).match(/<input id="zoom"[^>]*>/)?.[0] ?? '';
+  const slider = (await (await fetch(`${url}/board.html`)).text()).match(/<input id="zoom"[^>]*>/)?.[0] ?? '';
   assert.match(slider, /type="range"/);
   assert.match(slider, /min="50"/);
   assert.match(slider, /max="200"/);
@@ -114,4 +114,16 @@ test('전체 삭제는 그 보드만 비운다', async (t) => {
   assert.equal(res.status, 200);
   assert.equal(await readFile(file, 'utf8'), '');
   assert.equal(await readFile(join(dir, 'next.md'), 'utf8'), format([card]));
+});
+
+test('화면에 필요한 파일만 제공한다', async (t) => {
+  const { url } = await start(t);
+  for (const path of ['/cards.js', '/layout.js', '/markdown.js', '/file-store.js']) {
+    const res = await fetch(url + path);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get('content-type'), /javascript/);
+  }
+  for (const path of ['/server.js', '/package.json', '/crc.md', '/..%2fpackage.json']) {
+    assert.equal((await fetch(url + path)).status, 404, path);
+  }
 });

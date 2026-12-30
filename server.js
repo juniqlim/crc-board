@@ -7,7 +7,16 @@ import { applyEdit } from './cards.js';
 import { arrange, move } from './layout.js';
 import { format, parse } from './markdown.js';
 
-const page = new URL('./index.html', import.meta.url);
+const JS = 'text/javascript; charset=utf-8';
+const HTML = 'text/html; charset=utf-8';
+const assets = {
+  '/': ['index.html', HTML],
+  '/board.html': ['board.html', HTML],
+  '/cards.js': ['cards.js', JS],
+  '/layout.js': ['layout.js', JS],
+  '/markdown.js': ['markdown.js', JS],
+  '/file-store.js': ['file-store.js', JS],
+};
 
 function load(file) {
   if (!existsSync(file)) return [];
@@ -46,13 +55,15 @@ export function createApp(files) {
     };
 
     const url = new URL(req.url, 'http://localhost');
-    const board = url.searchParams.get('board');
-    const file = files[board ?? 0];
+    const file = files[url.searchParams.get('board') ?? 0];
     if (!file) return send(404, { error: '없는 보드입니다' });
 
-    if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      return res.end(readFileSync(page, 'utf8').replace('<html', `<html data-server="${files.length}"`));
+    if (req.method === 'GET' && Object.hasOwn(assets, url.pathname)) {
+      const [name, type] = assets[url.pathname];
+      const text = readFileSync(new URL(name, import.meta.url), 'utf8');
+      res.writeHead(200, { 'content-type': type });
+      // 화면은 웹 배포와 같고, 시작할 때 열려 있는 파일만 다르다
+      return res.end(url.pathname === '/' ? text.replace('<html', `<html data-server="${files.length}"`) : text);
     }
     const key = `${req.method} ${url.pathname}`;
     if (!Object.hasOwn(routes, key)) return send(404, { error: '없는 주소입니다' });

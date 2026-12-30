@@ -51,8 +51,12 @@ test('전체 삭제는 파일을 비운다', async () => {
 
 test('임시 보드는 파일 없이 시작하고 다시 열어도 남는다', async () => {
   const data = new Map();
-  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) };
   assert.deepEqual(await fileStore(tempHandle(storage))('/cards'), []);
   await fileStore(tempHandle(storage))('/cards', { old: null, card });
   assert.equal((await fileStore(tempHandle(storage))('/cards'))[0].name, 'Order');
+
+  assert.deepEqual(await fileStore(tempHandle(storage, 1))('/cards'), [], '분할한 임시 보드는 따로 저장된다');
+  tempHandle(storage).clear();
+  assert.deepEqual(await fileStore(tempHandle(storage))('/cards'), []);
 });

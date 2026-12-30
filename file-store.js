@@ -24,13 +24,16 @@ export function fileStore(handle) {
 }
 
 // 파일을 고르기 전에 쓰는 보드. 파일 핸들처럼 동작하고 이 브라우저에만 남는다
-export function tempHandle(storage) {
+export function tempHandle(storage, slot = 0) {
+  const key = slot ? `board-${slot}` : 'board';
   return {
     name: '임시 보드',
-    getFile: async () => ({ text: async () => storage.getItem('board') ?? '' }),
+    slot,
+    clear: () => storage.removeItem(key),
+    getFile: async () => ({ text: async () => storage.getItem(key) ?? '' }),
     queryPermission: async () => 'granted',
     createWritable: async () => ({
-      write: async (text) => storage.setItem('board', text),
+      write: async (text) => storage.setItem(key, text),
       close: async () => {},
     }),
   };
